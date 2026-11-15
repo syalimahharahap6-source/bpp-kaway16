@@ -1,0 +1,8 @@
+{
+  "name": "Wireframe SI Penyuluhan Pertanian — BPP Kaway XVI",
+  "description": "Rancangan antarmuka (wireframe) Sistem Informasi Pengelolaan Data dan Laporan Kegiatan Penyuluhan Pertanian di BPP Kaway XVI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

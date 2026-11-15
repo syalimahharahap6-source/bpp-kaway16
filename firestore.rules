@@ -1,0 +1,314 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'syalimahharahap6@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'jabatan', 'unitKerja', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'jabatan',
+          'unitKerja',
+          'nipPenyuluh',
+          'pangkatGol',
+          'dasarPelaksanaan',
+          'mediaPenyuluhan',
+          'tempatSinopsis',
+          'koordinatorNama',
+          'koordinatorNip',
+          'instansiPusat',
+          'instansiKementerian',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 100
+        && data.unitKerja is string && data.unitKerja.size() >= 1 && data.unitKerja.size() <= 120
+        && (!('nipPenyuluh' in data) || (data.nipPenyuluh is string && data.nipPenyuluh.size() <= 60))
+        && (!('pangkatGol' in data) || (data.pangkatGol is string && data.pangkatGol.size() <= 80))
+        && (!('dasarPelaksanaan' in data) || (data.dasarPelaksanaan is string && data.dasarPelaksanaan.size() <= 160))
+        && (!('mediaPenyuluhan' in data) || (data.mediaPenyuluhan is string && data.mediaPenyuluhan.size() <= 160))
+        && (!('tempatSinopsis' in data) || (data.tempatSinopsis is string && data.tempatSinopsis.size() <= 80))
+        && (!('koordinatorNama' in data) || (data.koordinatorNama is string && data.koordinatorNama.size() <= 120))
+        && (!('koordinatorNip' in data) || (data.koordinatorNip is string && data.koordinatorNip.size() <= 60))
+        && (!('instansiPusat' in data) || (data.instansiPusat is string && data.instansiPusat.size() <= 120))
+        && (!('instansiKementerian' in data) || (data.instansiKementerian is string && data.instansiKementerian.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKelompokTani(data) {
+      return data.keys().hasAll(['ownerId', 'kode', 'nama', 'desa', 'komoditas', 'ketua', 'tahunBerdiri', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'kode', 'nama', 'desa', 'komoditas', 'ketua', 'tahunBerdiri', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.kode is string && data.kode.size() >= 2 && data.kode.size() <= 32 && data.kode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 120
+        && data.desa is string && data.desa.size() >= 2 && data.desa.size() <= 120
+        && data.komoditas is string && data.komoditas.size() >= 2 && data.komoditas.size() <= 120
+        && data.ketua is string && data.ketua.size() >= 2 && data.ketua.size() <= 120
+        && data.tahunBerdiri is int && data.tahunBerdiri >= 1950 && data.tahunBerdiri <= 2100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnggota(data) {
+      return data.keys().hasAll(['ownerId', 'kelompokId', 'nik', 'nama', 'jabatan', 'noHp', 'luasLahanHa', 'komoditas', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'kelompokId', 'nik', 'nama', 'jabatan', 'noHp', 'luasLahanHa', 'komoditas', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidId(data.kelompokId)
+        && data.nik is string && data.nik.size() >= 4 && data.nik.size() <= 24
+        && data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 120
+        && data.jabatan in ['Ketua', 'Sekretaris', 'Bendahara', 'Anggota']
+        && data.noHp is string && data.noHp.size() >= 1 && data.noHp.size() <= 24
+        && (data.luasLahanHa is float || data.luasLahanHa is int) && data.luasLahanHa >= 0 && data.luasLahanHa <= 1000
+        && data.komoditas is string && data.komoditas.size() >= 1 && data.komoditas.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKegiatan(data) {
+      return data.keys().hasAll(['ownerId', 'tanggal', 'kelompokId', 'jenisKegiatan', 'lokasi', 'jumlahPeserta', 'uraian', 'penyuluh', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'tanggal',
+          'kelompokId',
+          'jenisKegiatan',
+          'materiDiseminasi',
+          'mediaPenyuluhan',
+          'lokasi',
+          'jumlahPeserta',
+          'uraian',
+          'hasilKegiatan',
+          'penyuluh',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.tanggal is string && data.tanggal.size() == 10 && data.tanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidId(data.kelompokId)
+        && data.jenisKegiatan in [
+          'Anjangsana Kelompok Tani',
+          'Anjangsana Perorangan',
+          'Anjangsana Kelompok Tani & Demca',
+          'Penyuluhan Lapangan',
+          'Sekolah Lapang',
+          'Demonstrasi Plot (Demplot)',
+          'Pembinaan Kelompok',
+          'Pendampingan Pupuk & OPT'
+        ]
+        && (!('materiDiseminasi' in data) || (data.materiDiseminasi is string && data.materiDiseminasi.size() <= 240))
+        && (!('mediaPenyuluhan' in data) || (data.mediaPenyuluhan is string && data.mediaPenyuluhan.size() <= 200))
+        && data.lokasi is string && data.lokasi.size() >= 2 && data.lokasi.size() <= 200
+        && data.jumlahPeserta is int && data.jumlahPeserta >= 1 && data.jumlahPeserta <= 5000
+        && data.uraian is string && data.uraian.size() >= 2 && data.uraian.size() <= 4000
+        && (!('hasilKegiatan' in data) || (data.hasilKegiatan is string && data.hasilKegiatan.size() <= 1000))
+        && data.penyuluh is string && data.penyuluh.size() >= 2 && data.penyuluh.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDokumentasi(data) {
+      return data.keys().hasAll(['ownerId', 'periode', 'tanggal', 'judulKegiatan', 'keterangan', 'fotoDataUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'kegiatanId', 'periode', 'tanggal', 'judulKegiatan', 'keterangan', 'fotoDataUrl', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && (!('kegiatanId' in data) || (data.kegiatanId is string && data.kegiatanId.size() <= 128 && data.kegiatanId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && data.periode is string && data.periode.size() == 7 && data.periode.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.tanggal is string && data.tanggal.size() == 10 && data.tanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.judulKegiatan is string && data.judulKegiatan.size() >= 2 && data.judulKegiatan.size() <= 160
+        && data.keterangan is string && data.keterangan.size() >= 2 && data.keterangan.size() <= 500
+        && data.fotoDataUrl is string && data.fotoDataUrl.size() >= 30 && data.fotoDataUrl.size() <= 500000
+        && data.fotoDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Admin marker collection (read-only for owner)
+    match /admins/{adminId} {
+      allow get: if isVerified() && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    // 1. User Profiles (Private PII isolated per owner)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && (request.auth.uid == userId || isAdmin())
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'jabatan',
+          'unitKerja',
+          'nipPenyuluh',
+          'pangkatGol',
+          'dasarPelaksanaan',
+          'mediaPenyuluhan',
+          'tempatSinopsis',
+          'koordinatorNama',
+          'koordinatorNip',
+          'instansiPusat',
+          'instansiKementerian',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 2. Kelompok Tani Collection
+    match /kelompokTani/{kelompokId} {
+      allow get: if isVerified() && isValidId(kelompokId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(kelompokId)
+        && isValidKelompokTani(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(kelompokId)
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && isValidKelompokTani(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['kode', 'nama', 'desa', 'komoditas', 'ketua', 'tahunBerdiri', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(kelompokId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 3. Anggota Kelompok Collection
+    match /anggota/{anggotaId} {
+      allow get: if isVerified() && isValidId(anggotaId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(anggotaId)
+        && isValidAnggota(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId))
+        && get(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified()
+        && isValidId(anggotaId)
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && isValidAnggota(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().kelompokId == existing().kelompokId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nik', 'nama', 'jabatan', 'noHp', 'luasLahanHa', 'komoditas', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(anggotaId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 4. Kegiatan Penyuluhan Collection
+    match /kegiatan/{kegiatanId} {
+      allow get: if isVerified() && isValidId(kegiatanId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(kegiatanId)
+        && isValidKegiatan(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId))
+        && get(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified()
+        && isValidId(kegiatanId)
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && isValidKegiatan(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId))
+        && (get(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId)).data.ownerId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'tanggal',
+          'kelompokId',
+          'jenisKegiatan',
+          'materiDiseminasi',
+          'mediaPenyuluhan',
+          'lokasi',
+          'jumlahPeserta',
+          'uraian',
+          'hasilKegiatan',
+          'penyuluh',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(kegiatanId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 5. Dokumentasi Foto Kegiatan Collection
+    match /dokumentasi/{dokId} {
+      allow get: if isVerified() && isValidId(dokId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(dokId)
+        && isValidDokumentasi(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(dokId)
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && isValidDokumentasi(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'kegiatanId',
+          'periode',
+          'tanggal',
+          'judulKegiatan',
+          'keterangan',
+          'fotoDataUrl',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(dokId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}
