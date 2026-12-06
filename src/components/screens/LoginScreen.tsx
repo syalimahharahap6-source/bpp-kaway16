@@ -48,6 +48,9 @@ function translateAuthError(error: unknown): string {
   if (msg.includes('auth/invalid-email')) {
     return 'Format email/username tidak valid.';
   }
+  if (msg.includes('auth/unauthorized-domain')) {
+    return 'Domain website ini belum didaftarkan di Firebase Authentication. Tambahkan domain ini (misalnya bpp-kaway16.vercel.app) pada menu Authentication → Settings → Authorized domains di Firebase Console.';
+  }
   return `Gagal masuk: ${msg}`;
 }
 

@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import {
   AlignmentType,
   BorderStyle,
+  convertMillimetersToTwip,
   Document,
   ImageRun,
   Packer,
@@ -20,7 +21,7 @@ import {
   KelompokTani,
   LaporanProfilPenyuluh,
 } from '../types';
-import { formatTanggalIndonesia } from '../data/mockWireframeData';
+import { formatNipDisplay, formatTanggalIndonesia } from '../data/mockWireframeData';
 import { dataUrlToUint8Array, getImageDimensions } from './imageCompressor';
 import { renderKementanLogoPngDataUrl } from '../components/KementanLogo';
 import {
@@ -64,7 +65,10 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 22;
   const contentWidth = pageWidth - marginX * 2;
-  const logoDataUrl = await renderKementanLogoPngDataUrl(340);
+  const logoDataUrl =
+    profil.logoDataUrl && profil.logoDataUrl.startsWith('data:image/')
+      ? profil.logoDataUrl
+      : await renderKementanLogoPngDataUrl(340);
 
   // =====================================================
   // HALAMAN 1: SAMPUL RESMI (COVER PAGE BPPSDMP)
@@ -76,29 +80,51 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
   doc.text('TUGAS FUNGSI PENYULUH PERTANIAN', pageWidth / 2, 42, { align: 'center' });
 
   if (logoDataUrl) {
-    const logoSize = 54;
+    const logoDims = await getImageDimensions(logoDataUrl);
+    const maxLogoMm = 54;
+    let logoW = maxLogoMm;
+    let logoH = maxLogoMm;
+    if (logoDims.width >= logoDims.height) {
+      logoH = Math.max(20, Math.round((logoDims.height / logoDims.width) * maxLogoMm));
+    } else {
+      logoW = Math.max(20, Math.round((logoDims.width / logoDims.height) * maxLogoMm));
+    }
+    const imgFormat = logoDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
     doc.addImage(
       logoDataUrl,
-      'PNG',
-      (pageWidth - logoSize) / 2,
-      78,
-      logoSize,
-      logoSize,
+      imgFormat,
+      (pageWidth - logoW) / 2,
+      78 + (maxLogoMm - logoH) / 2,
+      logoW,
+      logoH,
       undefined,
       'FAST'
     );
   }
 
-  doc.setFontSize(12);
-  doc.text('OLEH', pageWidth / 2, 162, { align: 'center' });
-  doc.text(profil.namaPenyuluh.toUpperCase(), pageWidth / 2, 170, { align: 'center' });
-  doc.text(`NIP. ${profil.nipPenyuluh}`, pageWidth / 2, 177, { align: 'center' });
-  doc.text(profil.jabatan.toUpperCase(), pageWidth / 2, 184, { align: 'center' });
+  const nipPenyuluhFormatted = formatNipDisplay(profil.nipPenyuluh);
+  const nipKoordinatorFormatted = formatNipDisplay(profil.koordinatorNip);
 
-  doc.setFontSize(12.5);
-  doc.text(profil.instansiPusat.toUpperCase(), pageWidth / 2, 248, { align: 'center' });
-  doc.text(profil.instansiKementerian.toUpperCase(), pageWidth / 2, 255, { align: 'center' });
-  doc.text(`TAHUN ${tahunLabel}`, pageWidth / 2, 262, { align: 'center' });
+  doc.setFontSize(12);
+  doc.text('OLEH', pageWidth / 2, 160, { align: 'center' });
+  const namaLines = doc.splitTextToSize(profil.namaPenyuluh.toUpperCase(), contentWidth);
+  doc.text(namaLines, pageWidth / 2, 168, { align: 'center' });
+  const afterNamaY = 168 + namaLines.length * 6.5;
+  doc.text(`NIP ${nipPenyuluhFormatted}`, pageWidth / 2, afterNamaY, { align: 'center' });
+  const jabatanLines = doc.splitTextToSize(profil.jabatan.toUpperCase(), contentWidth);
+  doc.text(jabatanLines, pageWidth / 2, afterNamaY + 7, { align: 'center' });
+
+  doc.setFontSize(12);
+  doc.text(doc.splitTextToSize(profil.instansiPusat.toUpperCase(), contentWidth), pageWidth / 2, 246, {
+    align: 'center',
+  });
+  doc.text(
+    doc.splitTextToSize(profil.instansiKementerian.toUpperCase(), contentWidth),
+    pageWidth / 2,
+    253,
+    { align: 'center' }
+  );
+  doc.text(`TAHUN ${tahunLabel}`, pageWidth / 2, 260, { align: 'center' });
 
   const activitySections = kegiatanList.map((item) =>
     buildActivityReportSections(item, kelompokList, profil, dokumentasiList)
@@ -168,7 +194,7 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
       theme: 'grid',
       body: [
         ['1', '', 'Penyuluh Pertanian', '', ''],
-        ['', 'a', 'Nama/NIP', ':', `${profil.namaPenyuluh} / ${profil.nipPenyuluh}`],
+        ['', 'a', 'Nama/NIP', ':', `${profil.namaPenyuluh} / ${nipPenyuluhFormatted}`],
         ['', 'b', 'Pangkat/Gol', ':', profil.pangkatGol],
         ['', 'c', 'Jabatan', ':', profil.jabatan],
         ['2', '', 'Dasar Pelaksanaan', ':', profil.dasarPelaksanaan],
@@ -183,7 +209,7 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
       styles: {
         font: 'helvetica',
         fontSize: 9.5,
-        cellPadding: 2,
+        cellPadding: 2.2,
         textColor: [15, 23, 42],
         lineColor: [71, 85, 105],
         lineWidth: 0.25,
@@ -204,16 +230,16 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
     y = ensureSpace(y + 14, 42);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
-    doc.text('Mengetahui', marginX + 10, y);
-    doc.text(`Koordinator ${profil.unitKerja}`, marginX + 10, y + 5.5);
-    doc.text(profil.koordinatorNama, marginX + 10, y + 28);
-    doc.text(`NIP. ${profil.koordinatorNip}`, marginX + 10, y + 33.5);
+    doc.text('Mengetahui', marginX + 8, y);
+    doc.text(`Koordinator ${profil.unitKerja}`, marginX + 8, y + 5.5);
+    doc.text(profil.koordinatorNama, marginX + 8, y + 28);
+    doc.text(`NIP ${nipKoordinatorFormatted}`, marginX + 8, y + 33.5);
 
-    const rightSigX = pageWidth - marginX - 58;
+    const rightSigX = pageWidth - marginX - 62;
     doc.text(sec.bulanTahunLabel, rightSigX, y);
     doc.text('Penyuluh Pertanian', rightSigX, y + 5.5);
     doc.text(profil.namaPenyuluh, rightSigX, y + 28);
-    doc.text(`NIP. ${profil.nipPenyuluh}`, rightSigX, y + 33.5);
+    doc.text(`NIP ${nipPenyuluhFormatted}`, rightSigX, y + 33.5);
 
     // 2. KATA PENGANTAR
     doc.addPage();
@@ -310,19 +336,30 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
       y += 8;
 
       for (const dok of sec.attachedPhotos) {
-        y = ensureSpace(y, 108);
+        const dims = await getImageDimensions(dok.fotoDataUrl);
+        const maxPhotoW = Math.min(contentWidth, 152);
+        const maxPhotoH = 96;
+        let drawW = maxPhotoW;
+        let drawH = (dims.height / Math.max(1, dims.width)) * drawW;
+        if (drawH > maxPhotoH) {
+          drawH = maxPhotoH;
+          drawW = (dims.width / Math.max(1, dims.height)) * drawH;
+        }
+        const photoFormat = dok.fotoDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+
+        y = ensureSpace(y, drawH + 26);
         try {
           doc.addImage(
             dok.fotoDataUrl,
-            'JPEG',
-            marginX,
+            photoFormat,
+            marginX + (contentWidth - drawW) / 2,
             y,
-            contentWidth,
-            82,
+            drawW,
+            drawH,
             undefined,
             'FAST'
           );
-          y += 86;
+          y += drawH + 5;
         } catch {
           y = drawBodyParagraph('[Lampiran foto tidak dapat dirender]', y);
         }
@@ -352,19 +389,30 @@ export async function exportLaporanPDF(payload: LaporanExportPayload): Promise<v
     y += 4;
 
     for (const dok of unmatchedDocs) {
-      y = ensureSpace(y, 106);
+      const dims = await getImageDimensions(dok.fotoDataUrl);
+      const maxPhotoW = Math.min(contentWidth, 152);
+      const maxPhotoH = 96;
+      let drawW = maxPhotoW;
+      let drawH = (dims.height / Math.max(1, dims.width)) * drawW;
+      if (drawH > maxPhotoH) {
+        drawH = maxPhotoH;
+        drawW = (dims.width / Math.max(1, dims.height)) * drawH;
+      }
+      const photoFormat = dok.fotoDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+
+      y = ensureSpace(y, drawH + 26);
       try {
         doc.addImage(
           dok.fotoDataUrl,
-          'JPEG',
-          marginX,
+          photoFormat,
+          marginX + (contentWidth - drawW) / 2,
           y,
-          contentWidth,
-          80,
+          drawW,
+          drawH,
           undefined,
           'FAST'
         );
-        y += 85;
+        y += drawH + 5;
       } catch {
         y = drawBodyParagraph('[Lampiran foto tidak dapat dirender]', y);
       }
@@ -414,8 +462,24 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
     insideVertical: noBorder,
   };
 
-  const logoDataUrl = await renderKementanLogoPngDataUrl(340);
+  const logoDataUrl =
+    profil.logoDataUrl && profil.logoDataUrl.startsWith('data:image/')
+      ? profil.logoDataUrl
+      : await renderKementanLogoPngDataUrl(340);
   const logoBytes = logoDataUrl ? dataUrlToUint8Array(logoDataUrl) : null;
+  const logoDims = logoDataUrl ? await getImageDimensions(logoDataUrl) : { width: 170, height: 170 };
+  const docxLogoMax = 170;
+  const docxLogoW =
+    logoDims.width >= logoDims.height
+      ? docxLogoMax
+      : Math.max(60, Math.round((logoDims.width / logoDims.height) * docxLogoMax));
+  const docxLogoH =
+    logoDims.height >= logoDims.width
+      ? docxLogoMax
+      : Math.max(60, Math.round((logoDims.height / logoDims.width) * docxLogoMax));
+  const docxLogoType = logoDataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
+  const nipPenyuluhFormatted = formatNipDisplay(profil.nipPenyuluh);
+  const nipKoordinatorFormatted = formatNipDisplay(profil.koordinatorNip);
 
   const children: (Paragraph | Table)[] = [];
 
@@ -457,8 +521,8 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
         children: [
           new ImageRun({
             data: logoBytes,
-            transformation: { width: 170, height: 170 },
-            type: 'png',
+            transformation: { width: docxLogoW, height: docxLogoH },
+            type: docxLogoType,
           }),
         ],
       })
@@ -485,7 +549,7 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
       alignment: AlignmentType.CENTER,
       children: [
         new TextRun({
-          text: `NIP. ${profil.nipPenyuluh}`,
+          text: `NIP ${nipPenyuluhFormatted}`,
           bold: true,
           size: 24,
           font: 'Times New Roman',
@@ -621,7 +685,7 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
         borders: tableBorders,
         rows: [
           makeIdentityRow('1', '', 'Penyuluh Pertanian', '', ''),
-          makeIdentityRow('', 'a', 'Nama/NIP', ':', `${profil.namaPenyuluh} / ${profil.nipPenyuluh}`),
+          makeIdentityRow('', 'a', 'Nama/NIP', ':', `${profil.namaPenyuluh} / ${nipPenyuluhFormatted}`),
           makeIdentityRow('', 'b', 'Pangkat/Gol', ':', profil.pangkatGol),
           makeIdentityRow('', 'c', 'Jabatan', ':', profil.jabatan),
           makeIdentityRow('2', '', 'Dasar Pelaksanaan', ':', profil.dasarPelaksanaan),
@@ -669,7 +733,7 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
                   new Paragraph({
                     children: [
                       new TextRun({
-                        text: `NIP. ${profil.koordinatorNip}`,
+                        text: `NIP ${nipKoordinatorFormatted}`,
                         size: 21,
                         font: 'Times New Roman',
                       }),
@@ -711,7 +775,7 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
                   new Paragraph({
                     children: [
                       new TextRun({
-                        text: `NIP. ${profil.nipPenyuluh}`,
+                        text: `NIP ${nipPenyuluhFormatted}`,
                         size: 21,
                         font: 'Times New Roman',
                       }),
@@ -988,30 +1052,52 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
         spacing: { line: 320, after: 280 },
         children: [new TextRun({ text: sec.sinopsisBagianAkhir, size: 22, font: 'Times New Roman' })],
       }),
-      new Paragraph({
-        alignment: AlignmentType.RIGHT,
-        children: [
-          new TextRun({
-            text: `${profil.tempatSinopsis}, ${sec.tahunLabel}`,
-            size: 21,
-            font: 'Times New Roman',
-          }),
-        ],
-      }),
-      new Paragraph({
-        alignment: AlignmentType.RIGHT,
-        spacing: { after: 720 },
-        children: [new TextRun({ text: 'Penyusun Sinopsis', size: 21, font: 'Times New Roman' })],
-      }),
-      new Paragraph({
-        alignment: AlignmentType.RIGHT,
-        children: [
-          new TextRun({
-            text: profil.namaPenyuluh.toUpperCase(),
-            bold: true,
-            underline: {},
-            size: 21,
-            font: 'Times New Roman',
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        borders: invisibleBorders,
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                width: { size: 58, type: WidthType.PERCENTAGE },
+                children: [new Paragraph({ text: '' })],
+              }),
+              new TableCell({
+                width: { size: 42, type: WidthType.PERCENTAGE },
+                children: [
+                  new Paragraph({
+                    children: [
+                      new TextRun({
+                        text: `${profil.tempatSinopsis}, ${sec.tahunLabel}`,
+                        size: 21,
+                        font: 'Times New Roman',
+                      }),
+                    ],
+                  }),
+                  new Paragraph({
+                    spacing: { after: 720 },
+                    children: [
+                      new TextRun({
+                        text: 'Penyusun Sinopsis',
+                        size: 21,
+                        font: 'Times New Roman',
+                      }),
+                    ],
+                  }),
+                  new Paragraph({
+                    children: [
+                      new TextRun({
+                        text: profil.namaPenyuluh.toUpperCase(),
+                        bold: true,
+                        underline: {},
+                        size: 21,
+                        font: 'Times New Roman',
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
           }),
         ],
       })
@@ -1036,9 +1122,16 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
 
       for (const dok of sec.attachedPhotos) {
         const dims = await getImageDimensions(dok.fotoDataUrl);
-        const maxWidthPx = 460;
-        const scaledHeight = Math.round((dims.height / dims.width) * maxWidthPx);
+        const maxWidthPx = 450;
+        const maxHeightPx = 330;
+        let drawW = maxWidthPx;
+        let drawH = Math.round((dims.height / Math.max(1, dims.width)) * drawW);
+        if (drawH > maxHeightPx) {
+          drawH = maxHeightPx;
+          drawW = Math.round((dims.width / Math.max(1, dims.height)) * drawH);
+        }
         const imageBytes = dataUrlToUint8Array(dok.fotoDataUrl);
+        const photoType = dok.fotoDataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
 
         children.push(
           new Paragraph({
@@ -1048,10 +1141,10 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
               new ImageRun({
                 data: imageBytes,
                 transformation: {
-                  width: maxWidthPx,
-                  height: Math.min(340, Math.max(180, scaledHeight)),
+                  width: drawW,
+                  height: drawH,
                 },
-                type: 'jpg',
+                type: photoType,
               }),
             ],
           }),
@@ -1096,9 +1189,16 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
 
     for (const dok of unmatchedDocs) {
       const dims = await getImageDimensions(dok.fotoDataUrl);
-      const maxWidthPx = 460;
-      const scaledHeight = Math.round((dims.height / dims.width) * maxWidthPx);
+      const maxWidthPx = 450;
+      const maxHeightPx = 330;
+      let drawW = maxWidthPx;
+      let drawH = Math.round((dims.height / Math.max(1, dims.width)) * drawW);
+      if (drawH > maxHeightPx) {
+        drawH = maxHeightPx;
+        drawW = Math.round((dims.width / Math.max(1, dims.height)) * drawH);
+      }
       const imageBytes = dataUrlToUint8Array(dok.fotoDataUrl);
+      const photoType = dok.fotoDataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
 
       children.push(
         new Paragraph({
@@ -1108,10 +1208,10 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
             new ImageRun({
               data: imageBytes,
               transformation: {
-                width: maxWidthPx,
-                height: Math.min(340, Math.max(180, scaledHeight)),
+                width: drawW,
+                height: drawH,
               },
-              type: 'jpg',
+              type: photoType,
             }),
           ],
         }),
@@ -1136,7 +1236,20 @@ export async function exportLaporanDOCX(payload: LaporanExportPayload): Promise<
   const document = new Document({
     sections: [
       {
-        properties: {},
+        properties: {
+          page: {
+            size: {
+              width: convertMillimetersToTwip(210),
+              height: convertMillimetersToTwip(297),
+            },
+            margin: {
+              top: convertMillimetersToTwip(22),
+              right: convertMillimetersToTwip(20),
+              bottom: convertMillimetersToTwip(22),
+              left: convertMillimetersToTwip(25),
+            },
+          },
+        },
         children,
       },
     ],

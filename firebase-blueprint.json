@@ -90,6 +90,13 @@
           "maxLength": 120,
           "description": "Nama unit eselon I dan kementerian pada sampul laporan."
         },
+        "logoDataUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 250000,
+          "pattern": "^(|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$",
+          "description": "Opsional logo kustom sampul laporan dalam format Data URL terkompresi."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

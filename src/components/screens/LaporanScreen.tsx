@@ -6,12 +6,15 @@ import {
   ChevronUp,
   FileDown,
   FileText,
+  ImagePlus,
   Printer,
+  RotateCcw,
   Save,
   Search,
   Settings2,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   DokumentasiFoto,
@@ -19,8 +22,8 @@ import {
   KelompokTani,
   LaporanProfilPenyuluh,
 } from '../../types';
-import { BULAN_OPTIONS, formatTanggalIndonesia } from '../../data/mockWireframeData';
-import { compressImageToDataUrl } from '../../utils/imageCompressor';
+import { BULAN_OPTIONS, formatNipDisplay, formatTanggalIndonesia } from '../../data/mockWireframeData';
+import { compressImageToDataUrl, compressLogoToDataUrl } from '../../utils/imageCompressor';
 import { exportLaporanDOCX, exportLaporanPDF } from '../../utils/reportExporter';
 import {
   buildActivityReportSections,
@@ -37,9 +40,44 @@ interface LaporanScreenProps {
   onNavigateToKegiatan: () => void;
   onAddDokumentasi: (data: Omit<DokumentasiFoto, 'id'>) => Promise<void>;
   onDeleteDokumentasi: (id: string) => Promise<void>;
+  initialSearchKeyword?: string;
+  onConsumeInitialSearch?: () => void;
+  initialSelection?: { bulan: string; tahun: string; kegiatanId: string } | null;
+  onConsumeInitialSelection?: () => void;
 }
 
 const TAHUN_OPTIONS = ['2024', '2025', '2026', '2027'];
+
+const MONTH_ALIASES: Record<string, string> = {
+  jan: '01',
+  januari: '01',
+  feb: '02',
+  peb: '02',
+  februari: '02',
+  mar: '03',
+  maret: '03',
+  apr: '04',
+  april: '04',
+  mei: '05',
+  jun: '06',
+  juni: '06',
+  jul: '07',
+  juli: '07',
+  agu: '08',
+  agt: '08',
+  ags: '08',
+  agustus: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  okt: '10',
+  oktober: '10',
+  nov: '11',
+  nop: '11',
+  november: '11',
+  des: '12',
+  desember: '12',
+};
 
 function parseMonthYearKeyword(raw: string): { month?: string; year?: string; textTokens: string[] } {
   const tokens = raw
@@ -53,8 +91,31 @@ function parseMonthYearKeyword(raw: string): { month?: string; year?: string; te
   const textTokens: string[] = [];
 
   for (const tok of tokens) {
-    if (/^20(2[0-9]|30)$/.test(tok)) {
+    // Format YYYY-MM atau YYYY/MM
+    const ymMatch = tok.match(/^(20\d{2})[-/](0?[1-9]|1[0-2])$/);
+    if (ymMatch) {
+      detectedYear = ymMatch[1];
+      detectedMonth = ymMatch[2].padStart(2, '0');
+      continue;
+    }
+
+    // Format MM-YYYY atau MM/YYYY
+    const myMatch = tok.match(/^(0?[1-9]|1[0-2])[-/](20\d{2})$/);
+    if (myMatch) {
+      detectedMonth = myMatch[1].padStart(2, '0');
+      detectedYear = myMatch[2];
+      continue;
+    }
+
+    // Tahun 4 digit (2015-2035)
+    if (/^20[1-3]\d$/.test(tok)) {
       detectedYear = tok;
+      continue;
+    }
+
+    // Nama bulan penuh / singkatan
+    if (MONTH_ALIASES[tok]) {
+      detectedMonth = MONTH_ALIASES[tok];
       continue;
     }
 
@@ -83,17 +144,27 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
   onNavigateToKegiatan,
   onAddDokumentasi,
   onDeleteDokumentasi,
+  initialSearchKeyword,
+  onConsumeInitialSearch,
+  initialSelection,
+  onConsumeInitialSelection,
 }) => {
   const [selectedBulan, setSelectedBulan] = useState<string>('11');
   const [selectedTahun, setSelectedTahun] = useState<string>('2026');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [selectedKegiatanId, setSelectedKegiatanId] = useState<string>('ALL');
+  const previewContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const photoFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const logoFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const justUploadedRef = React.useRef<boolean>(false);
 
   // Editable Profile / Signatory Settings for Official BPPSDMP Template
   const [showProfilForm, setShowProfilForm] = useState(false);
   const [profilDraft, setProfilDraft] = useState<LaporanProfilPenyuluh>(reportProfil);
   const [savingProfil, setSavingProfil] = useState(false);
   const [profilSavedMsg, setProfilSavedMsg] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoStatusMsg, setLogoStatusMsg] = useState('');
 
   useEffect(() => {
     setProfilDraft(reportProfil);
@@ -118,24 +189,6 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
   const effectiveBulan = parsedKeyword.month ?? selectedBulan;
   const effectiveTahun = parsedKeyword.year ?? selectedTahun;
 
-  const bulanLabel =
-    effectiveBulan === 'ALL'
-      ? 'Semua Bulan'
-      : (BULAN_OPTIONS.find((b) => b.value === effectiveBulan)?.label ?? effectiveBulan);
-
-  const bulanUpperLabel =
-    effectiveBulan === 'ALL' ? 'BULANAN' : bulanLabel.toUpperCase();
-
-  const tahunLabel = effectiveTahun === 'ALL' ? '2026' : effectiveTahun;
-  const periodeLabel =
-    effectiveBulan === 'ALL' && effectiveTahun === 'ALL'
-      ? 'Seluruh Periode'
-      : effectiveBulan === 'ALL'
-        ? `Tahun ${tahunLabel}`
-        : effectiveTahun === 'ALL'
-          ? `Bulan ${bulanLabel}`
-          : `${bulanLabel} ${tahunLabel}`;
-
   const getKelompokInfo = (id: string) => kelompokList.find((k) => k.id === id);
 
   const filteredKegiatanByPeriod = useMemo(() => {
@@ -148,14 +201,26 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
 
         if (parsedKeyword.textTokens.length === 0) return true;
         const poktan = getKelompokInfo(k.kelompokId);
+        const linkedDocs = dokumentasiList.filter(
+          (d) => d.kegiatanId === k.id || d.tanggal === k.tanggal
+        );
+        const kMonth = BULAN_OPTIONS.find((b) => b.value === k.tanggal.slice(5, 7))?.label ?? '';
         const haystack = [
           k.tanggal,
+          formatTanggalIndonesia(k.tanggal),
+          kMonth,
+          k.tanggal.slice(0, 4),
           k.jenisKegiatan,
           k.materiDiseminasi ?? '',
+          k.mediaPenyuluhan ?? '',
           k.lokasi,
           k.uraian,
+          k.hasilKegiatan ?? '',
           poktan?.nama ?? '',
           poktan?.desa ?? '',
+          poktan?.komoditas ?? '',
+          poktan?.ketua ?? '',
+          ...linkedDocs.map((d) => `${d.judulKegiatan} ${d.keterangan}`),
         ]
           .join(' ')
           .toLowerCase();
@@ -163,7 +228,29 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
         return parsedKeyword.textTokens.every((t) => haystack.includes(t));
       })
       .sort((a, b) => a.tanggal.localeCompare(b.tanggal));
-  }, [kegiatanList, effectiveBulan, effectiveTahun, parsedKeyword, kelompokList]);
+  }, [kegiatanList, effectiveBulan, effectiveTahun, parsedKeyword, kelompokList, dokumentasiList]);
+
+  const bulanLabel =
+    effectiveBulan === 'ALL'
+      ? 'Semua Bulan'
+      : (BULAN_OPTIONS.find((b) => b.value === effectiveBulan)?.label ?? effectiveBulan);
+
+  const bulanUpperLabel =
+    effectiveBulan === 'ALL' ? 'BULANAN' : bulanLabel.toUpperCase();
+
+  const tahunLabel =
+    effectiveTahun === 'ALL'
+      ? (filteredKegiatanByPeriod[0]?.tanggal.slice(0, 4) ?? String(new Date().getFullYear()))
+      : effectiveTahun;
+
+  const periodeLabel =
+    effectiveBulan === 'ALL' && effectiveTahun === 'ALL'
+      ? 'Seluruh Periode'
+      : effectiveBulan === 'ALL'
+        ? `Tahun ${tahunLabel}`
+        : effectiveTahun === 'ALL'
+          ? `Bulan ${bulanLabel}`
+          : `${bulanLabel} ${tahunLabel}`;
 
   const displayedKegiatan = useMemo(() => {
     if (selectedKegiatanId === 'ALL') return filteredKegiatanByPeriod;
@@ -174,17 +261,43 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
   const filteredDokumentasi = useMemo(() => {
     return dokumentasiList
       .filter((d) => {
-        const yearMatch = effectiveTahun === 'ALL' || d.tanggal.startsWith(effectiveTahun);
+        const docDate = d.tanggal || (d.periode ? `${d.periode}-01` : '');
+        const docMonth = d.periode ? d.periode.slice(5, 7) : docDate.slice(5, 7);
+        const docYear = d.periode ? d.periode.slice(0, 4) : docDate.slice(0, 4);
+        const yearMatch =
+          effectiveTahun === 'ALL' ||
+          docDate.startsWith(effectiveTahun) ||
+          docYear === effectiveTahun;
         const monthMatch =
-          effectiveBulan === 'ALL' || d.tanggal.slice(5, 7) === effectiveBulan;
+          effectiveBulan === 'ALL' ||
+          docDate.slice(5, 7) === effectiveBulan ||
+          docMonth === effectiveBulan;
         if (!yearMatch || !monthMatch) return false;
 
         if (parsedKeyword.textTokens.length === 0) return true;
-        const haystack = `${d.judulKegiatan} ${d.keterangan} ${d.tanggal}`.toLowerCase();
+        const linkedKegiatan = kegiatanList.find(
+          (k) => k.id === d.kegiatanId || k.tanggal === d.tanggal
+        );
+        const linkedPoktan = linkedKegiatan ? getKelompokInfo(linkedKegiatan.kelompokId) : undefined;
+        const dMonth = BULAN_OPTIONS.find((b) => b.value === d.tanggal.slice(5, 7))?.label ?? '';
+        const haystack = [
+          d.judulKegiatan,
+          d.keterangan,
+          d.tanggal,
+          formatTanggalIndonesia(d.tanggal),
+          dMonth,
+          linkedKegiatan?.materiDiseminasi ?? '',
+          linkedKegiatan?.jenisKegiatan ?? '',
+          linkedKegiatan?.lokasi ?? '',
+          linkedPoktan?.nama ?? '',
+          linkedPoktan?.desa ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
         return parsedKeyword.textTokens.every((t) => haystack.includes(t));
       })
       .sort((a, b) => a.tanggal.localeCompare(b.tanggal));
-  }, [dokumentasiList, effectiveBulan, effectiveTahun, parsedKeyword]);
+  }, [dokumentasiList, effectiveBulan, effectiveTahun, parsedKeyword, kegiatanList, kelompokList]);
 
   const activitySections = useMemo(
     () =>
@@ -199,19 +312,112 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
     [filteredDokumentasi, activitySections]
   );
 
-  const handleSearchChange = (val: string) => {
+  const applyKeywordToPeriod = (val: string) => {
     setSearchKeyword(val);
+    setSelectedKegiatanId('ALL');
     const parsed = parseMonthYearKeyword(val);
-    if (parsed.month) setSelectedBulan(parsed.month);
-    if (parsed.year) setSelectedTahun(parsed.year);
+    if (parsed.month && parsed.year) {
+      setSelectedBulan(parsed.month);
+      setSelectedTahun(parsed.year);
+    } else if (parsed.month) {
+      setSelectedBulan(parsed.month);
+    } else if (parsed.year) {
+      setSelectedBulan('ALL');
+      setSelectedTahun(parsed.year);
+    } else if (parsed.textTokens.length > 0) {
+      // Cari kata kunci di seluruh bulan dan tahun agar hasil dari bulan mana pun langsung ditemukan
+      setSelectedBulan('ALL');
+      setSelectedTahun('ALL');
+    }
+  };
+
+  useEffect(() => {
+    if (initialSearchKeyword && initialSearchKeyword.trim()) {
+      applyKeywordToPeriod(initialSearchKeyword);
+      onConsumeInitialSearch?.();
+    }
+  }, [initialSearchKeyword, onConsumeInitialSearch]);
+
+  useEffect(() => {
+    if (initialSelection) {
+      setSearchKeyword('');
+      setSelectedBulan(initialSelection.bulan);
+      setSelectedTahun(initialSelection.tahun);
+      setSelectedKegiatanId(initialSelection.kegiatanId);
+      onConsumeInitialSelection?.();
+      window.setTimeout(() => {
+        previewContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    }
+  }, [initialSelection, onConsumeInitialSelection]);
+
+  // Saat berpindah bulan/tahun laporan, pastikan formulir upload foto ikut menyesuaikan ke periode aktif
+  // dan tidak menyisakan berkas atau tanggal dari bulan sebelumnya.
+  useEffect(() => {
+    const targetYear = effectiveTahun === 'ALL' ? String(new Date().getFullYear()) : effectiveTahun;
+    const targetMonth = effectiveBulan === 'ALL' ? fotoTanggal.slice(5, 7) || '11' : effectiveBulan;
+    const targetPrefix = `${targetYear}-${targetMonth}`;
+
+    if (effectiveBulan !== 'ALL' && !fotoTanggal.startsWith(targetPrefix)) {
+      const firstActivityInPeriod = filteredKegiatanByPeriod[0]?.tanggal;
+      setFotoTanggal(
+        firstActivityInPeriod && firstActivityInPeriod.startsWith(targetPrefix)
+          ? firstActivityInPeriod
+          : `${targetPrefix}-01`
+      );
+    }
+
+    if (fotoKegiatanId) {
+      const linkedStillInPeriod = filteredKegiatanByPeriod.some((k) => k.id === fotoKegiatanId);
+      if (!linkedStillInPeriod) {
+        setFotoKegiatanId('');
+      }
+    }
+
+    // Kosongkan draf unggahan jika pindah bulan agar foto bulan lalu tidak terasa "menempel"
+    setFotoDataUrl('');
+    setFotoJudul('');
+    setFotoKeterangan('');
+    setPhotoError('');
+    if (justUploadedRef.current) {
+      justUploadedRef.current = false;
+    } else {
+      setPhotoSuccess('');
+    }
+    if (photoFileInputRef.current) {
+      photoFileInputRef.current.value = '';
+    }
+  }, [effectiveBulan, effectiveTahun]);
+
+  const handleSearchChange = (val: string) => {
+    applyKeywordToPeriod(val);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    applyKeywordToPeriod(searchKeyword);
+    previewContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleResetSearch = () => {
+    setSearchKeyword('');
+    setSelectedBulan('ALL');
+    setSelectedTahun('ALL');
+    setSelectedKegiatanId('ALL');
   };
 
   const handleSaveProfil = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingProfil(true);
     setProfilSavedMsg('');
+    const normalizedProfil: LaporanProfilPenyuluh = {
+      ...profilDraft,
+      nipPenyuluh: formatNipDisplay(profilDraft.nipPenyuluh),
+      koordinatorNip: formatNipDisplay(profilDraft.koordinatorNip),
+    };
+    setProfilDraft(normalizedProfil);
     try {
-      await onSaveReportProfil(profilDraft);
+      await onSaveReportProfil(normalizedProfil);
       setProfilSavedMsg('Identitas penyuluh dan koordinator laporan berhasil disimpan.');
     } finally {
       setSavingProfil(false);
@@ -253,6 +459,40 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
     }
   };
 
+  const handleLogoFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLogo(true);
+    setLogoStatusMsg('');
+    try {
+      const compressedLogo = await compressLogoToDataUrl(file);
+      const updated = { ...profilDraft, logoDataUrl: compressedLogo };
+      setProfilDraft(updated);
+      await onSaveReportProfil(updated);
+      setLogoStatusMsg('Logo sampul laporan berhasil diperbarui.');
+    } catch (err) {
+      setLogoStatusMsg(err instanceof Error ? err.message : 'Gagal mengganti logo laporan.');
+    } finally {
+      setUploadingLogo(false);
+      if (logoFileInputRef.current) {
+        logoFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleResetDefaultLogo = async () => {
+    setUploadingLogo(true);
+    setLogoStatusMsg('');
+    try {
+      const updated = { ...profilDraft, logoDataUrl: '' };
+      setProfilDraft(updated);
+      await onSaveReportProfil(updated);
+      setLogoStatusMsg('Logo dikembalikan ke Lambang Kementan standar.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
   const handleUploadDokumentasi = async (e: React.FormEvent) => {
     e.preventDefault();
     setPhotoError('');
@@ -278,6 +518,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
         fotoDataUrl,
       });
 
+      justUploadedRef.current = true;
       setSelectedTahun(fotoTanggal.slice(0, 4));
       setSelectedBulan(fotoTanggal.slice(5, 7));
 
@@ -285,8 +526,12 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
       setFotoJudul('');
       setFotoKeterangan('');
       setFotoKegiatanId('');
+      if (photoFileInputRef.current) {
+        photoFileInputRef.current.value = '';
+      }
       setPhotoSuccess(
-        'Foto dokumentasi dan keterangan berhasil disimpan dan langsung masuk ke Lampiran 2 Laporan.'
+        'Foto dokumentasi dan keterangan berhasil disimpan khusus untuk periode ' +
+          `${BULAN_OPTIONS.find((b) => b.value === fotoTanggal.slice(5, 7))?.label ?? fotoTanggal.slice(5, 7)} ${fotoTanggal.slice(0, 4)}.`
       );
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : 'Gagal menyimpan foto dokumentasi.');
@@ -339,22 +584,41 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
       <div className="no-print bg-white border border-slate-200 p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 flex-1">
-            <div className="sm:col-span-5 space-y-1">
+            <form onSubmit={handleSearchSubmit} className="sm:col-span-5 space-y-1">
               <label htmlFor="lap-search" className="block text-xs font-semibold text-slate-800">
-                Pencarian Laporan (Bulan, Tahun, atau Materi)
+                Pencarian Laporan (Kata Kunci, Bulan, atau Tahun)
               </label>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  id="lap-search"
-                  type="text"
-                  value={searchKeyword}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Contoh: Maret 2026, November, Gambas..."
-                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
-                />
+              <div className="flex items-stretch">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="lap-search"
+                    type="text"
+                    value={searchKeyword}
+                    onChange={(e) => handleSearchChange(e.target.value)}
+                    placeholder="Ketik kata kunci: Gambas, Panen, Maret 2026..."
+                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-r-0 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
+                  />
+                  {searchKeyword && (
+                    <button
+                      type="button"
+                      onClick={handleResetSearch}
+                      aria-label="Hapus kata kunci pencarian"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 border border-emerald-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Cari</span>
+                </button>
               </div>
-            </div>
+            </form>
 
             <div className="sm:col-span-2 space-y-1">
               <label htmlFor="lap-bulan" className="block text-xs font-semibold text-slate-800">
@@ -365,8 +629,10 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 value={effectiveBulan}
                 onChange={(e) => {
                   setSelectedBulan(e.target.value);
-                  setSearchKeyword('');
                   setSelectedKegiatanId('ALL');
+                  if (parsedKeyword.month) {
+                    setSearchKeyword(parsedKeyword.textTokens.join(' '));
+                  }
                 }}
                 className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-emerald-800"
               >
@@ -388,8 +654,10 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 value={effectiveTahun}
                 onChange={(e) => {
                   setSelectedTahun(e.target.value);
-                  setSearchKeyword('');
                   setSelectedKegiatanId('ALL');
+                  if (parsedKeyword.year) {
+                    setSearchKeyword(parsedKeyword.textTokens.join(' '));
+                  }
                 }}
                 className="w-full px-3 py-2 text-xs sm:text-sm font-mono border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-emerald-800"
               >
@@ -456,6 +724,72 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
           </div>
         </div>
 
+        {/* Ringkasan Hasil Pencarian Kata Kunci */}
+        {searchKeyword.trim() && (
+          <div className="border border-emerald-200 bg-emerald-50/70 p-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-emerald-950">
+                Hasil pencarian kata kunci{' '}
+                <strong className="font-semibold">&ldquo;{searchKeyword.trim()}&rdquo;</strong>:{' '}
+                ditemukan{' '}
+                <strong className="font-mono tabular-nums">{filteredKegiatanByPeriod.length}</strong>{' '}
+                kegiatan &amp;{' '}
+                <strong className="font-mono tabular-nums">{filteredDokumentasi.length}</strong>{' '}
+                foto dokumentasi (Periode: <strong>{periodeLabel}</strong>).
+              </div>
+              <button
+                type="button"
+                onClick={handleResetSearch}
+                className="font-semibold text-emerald-900 underline underline-offset-2 hover:text-emerald-950"
+              >
+                Tampilkan Semua Periode
+              </button>
+            </div>
+
+            {filteredKegiatanByPeriod.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedKegiatanId('ALL')}
+                  className={`px-2.5 py-1 text-[11px] font-medium border transition-colors ${
+                    selectedKegiatanId === 'ALL'
+                      ? 'bg-emerald-800 text-white border-emerald-800'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  Semua Hasil ({filteredKegiatanByPeriod.length})
+                </button>
+                {filteredKegiatanByPeriod.map((k) => {
+                  const poktan = getKelompokInfo(k.kelompokId);
+                  const active = selectedKegiatanId === k.id;
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedKegiatanId(k.id);
+                        previewContainerRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        });
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-medium border transition-colors text-left ${
+                        active
+                          ? 'bg-emerald-800 text-white border-emerald-800'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {formatTanggalIndonesia(k.tanggal)} ·{' '}
+                      {(k.materiDiseminasi || k.jenisKegiatan).slice(0, 34)}
+                      {poktan ? ` (${poktan.nama})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
           <span>
             Format Aktif: <strong className="text-slate-900">Template Tugas Fungsi Penyuluh (BPPSDMP Kementan)</strong>{' '}
@@ -471,10 +805,10 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
           </span>
 
           <div className="flex items-center gap-3">
-            {searchKeyword && (
+            {(searchKeyword || selectedBulan !== 'ALL' || selectedTahun !== 'ALL') && (
               <button
                 type="button"
-                onClick={() => setSearchKeyword('')}
+                onClick={handleResetSearch}
                 className="text-xs font-semibold text-emerald-800 hover:underline"
               >
                 Reset Pencarian
@@ -536,7 +870,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-slate-800">
-                  NIP Penyuluh
+                  NIP Penyuluh (18 digit: 8-6-1-3)
                 </label>
                 <input
                   type="text"
@@ -544,6 +878,13 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                   onChange={(e) =>
                     setProfilDraft({ ...profilDraft, nipPenyuluh: e.target.value })
                   }
+                  onBlur={() =>
+                    setProfilDraft((prev) => ({
+                      ...prev,
+                      nipPenyuluh: formatNipDisplay(prev.nipPenyuluh),
+                    }))
+                  }
+                  placeholder="Contoh: 19840611 201706 2 004"
                   className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
                 />
               </div>
@@ -587,7 +928,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-slate-800">
-                  NIP Koordinator BPP
+                  NIP Koordinator BPP (18 digit: 8-6-1-3)
                 </label>
                 <input
                   type="text"
@@ -595,6 +936,13 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                   onChange={(e) =>
                     setProfilDraft({ ...profilDraft, koordinatorNip: e.target.value })
                   }
+                  onBlur={() =>
+                    setProfilDraft((prev) => ({
+                      ...prev,
+                      koordinatorNip: formatNipDisplay(prev.koordinatorNip),
+                    }))
+                  }
+                  placeholder="Contoh: 19780512 200604 1 009"
                   className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
                 />
               </div>
@@ -673,6 +1021,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 Pilih Foto Dokumentasi (JPG / PNG)
               </label>
               <input
+                ref={photoFileInputRef}
                 type="file"
                 accept="image/*"
                 onChange={(e) => void handlePhotoFileSelect(e)}
@@ -682,12 +1031,24 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 <div className="text-[11px] text-slate-500">Mengompres foto...</div>
               )}
               {fotoDataUrl ? (
-                <img
-                  src={fotoDataUrl}
-                  alt="Pratinjau dokumentasi"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-36 object-cover border border-slate-300"
-                />
+                <div className="relative">
+                  <img
+                    src={fotoDataUrl}
+                    alt="Pratinjau dokumentasi"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-36 object-cover border border-slate-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFotoDataUrl('');
+                      if (photoFileInputRef.current) photoFileInputRef.current.value = '';
+                    }}
+                    className="mt-1 text-[11px] text-red-700 hover:underline"
+                  >
+                    Batalkan foto ini
+                  </button>
+                </div>
               ) : (
                 <div className="w-full h-24 border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[11px] text-slate-500">
                   Pratinjau foto akan muncul di sini
@@ -699,7 +1060,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1">
                   <label htmlFor="dok-keg" className="block text-xs font-semibold text-slate-800">
-                    Tautkan ke Kegiatan (Opsional)
+                    Tautkan ke Kegiatan Periode {periodeLabel} (Opsional)
                   </label>
                   <select
                     id="dok-keg"
@@ -708,13 +1069,19 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                     className="w-full px-3 py-2 text-xs border border-slate-300 bg-white focus:outline-none focus:border-emerald-800"
                   >
                     <option value="">Otomatis cocokkan berdasarkan tanggal foto</option>
-                    {kegiatanList.map((k) => (
+                    {filteredKegiatanByPeriod.map((k) => (
                       <option key={k.id} value={k.id}>
                         {formatTanggalIndonesia(k.tanggal)} —{' '}
                         {(k.materiDiseminasi || k.jenisKegiatan).slice(0, 48)}
                       </option>
                     ))}
                   </select>
+                  {filteredKegiatanByPeriod.length === 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      Belum ada kegiatan tercatat pada periode {periodeLabel}; foto akan tersimpan
+                      berdasarkan Tanggal Foto di samping.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1">
@@ -777,31 +1144,180 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
             </div>
           </div>
         </form>
+
+        {/* Daftar Foto Tersimpan Khusus untuk Periode Terpilih */}
+        <div className="pt-3 border-t border-slate-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-800">
+              Foto Tersimpan untuk Periode {periodeLabel} ({filteredDokumentasi.length})
+            </span>
+            <span className="text-[11px] text-slate-500">
+              Hanya foto yang diambil pada periode {periodeLabel} yang muncul di laporan bulan ini.
+            </span>
+          </div>
+
+          {filteredDokumentasi.length === 0 ? (
+            <div className="border border-dashed border-slate-200 bg-slate-50 py-3 px-4 text-xs text-slate-500">
+              Belum ada foto dokumentasi pada periode {periodeLabel}. Foto dari bulan lain tidak
+              akan ikut masuk ke laporan ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredDokumentasi.map((dok) => (
+                <div
+                  key={dok.id}
+                  className="border border-slate-200 bg-slate-50 p-2.5 flex items-start gap-2.5"
+                >
+                  <img
+                    src={dok.fotoDataUrl}
+                    alt={dok.judulKegiatan}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 object-cover border border-slate-300 shrink-0 bg-white"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1 text-[11px]">
+                    <div className="font-mono text-emerald-800 font-semibold">
+                      {formatTanggalIndonesia(dok.tanggal)}
+                    </div>
+                    <div className="font-semibold text-slate-900 truncate">{dok.judulKegiatan}</div>
+                    <div className="text-slate-600 line-clamp-2">{dok.keterangan}</div>
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteDokumentasi(dok.id)}
+                      className="inline-flex items-center gap-1 text-red-700 hover:text-red-900 pt-0.5"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Hapus Foto</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
+      {/* Tab Cepat Beralih Antar-Kegiatan dalam Periode yang Sama */}
+      {filteredKegiatanByPeriod.length > 1 && (
+        <div className="no-print bg-white border border-slate-200 p-4 space-y-2">
+          <div className="text-xs font-semibold text-slate-800">
+            Pilih Kegiatan yang Ditampilkan ({filteredKegiatanByPeriod.length} kegiatan pada periode{' '}
+            {periodeLabel})
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedKegiatanId('ALL')}
+              className={`px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                selectedKegiatanId === 'ALL'
+                  ? 'bg-emerald-800 text-white border-emerald-800'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Semua Kegiatan ({filteredKegiatanByPeriod.length})
+            </button>
+            {filteredKegiatanByPeriod.map((k, index) => {
+              const poktan = getKelompokInfo(k.kelompokId);
+              const isSelected = selectedKegiatanId === k.id;
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => setSelectedKegiatanId(k.id)}
+                  className={`px-3 py-1.5 text-xs font-medium border transition-colors text-left ${
+                    isSelected
+                      ? 'bg-emerald-800 text-white border-emerald-800'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {index + 1}. {formatTanggalIndonesia(k.tanggal)} —{' '}
+                  {(k.materiDiseminasi || k.jenisKegiatan).slice(0, 36)}
+                  {poktan ? ` (${poktan.nama})` : ''}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* ===================================================================== */}
-      {/* DOKUMEN RESMI PEMERINTAH (EXACT MATCH TEMPLATE BPPSDMP KEMENTAN PDF)  */}
+      {/* DOKUMEN RESMI PEMERINTAH — STANDAR KERTAS A4 (210 × 297 MM)           */}
       {/* ===================================================================== */}
-      <div className="print-only-container space-y-6">
-        {/* HALAMAN 1: SAMPUL RESMI (COVER PAGE) */}
-        <div className="bg-white border border-slate-400 px-8 py-14 sm:px-14 sm:py-20 flex flex-col items-center justify-between min-h-[760px] text-center text-slate-900">
-          <div className="space-y-1.5 font-bold text-base sm:text-lg tracking-wide uppercase">
+      <div className="no-print max-w-[210mm] mx-auto flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-600">
+        <span className="font-medium text-slate-700">
+          Pratinjau Kertas A4 (210 × 297 mm) · Format Resmi BPPSDMP Kementan
+        </span>
+        <span>Margin Cetak/PDF/DOCX: A4 Portrait Standar Tata Naskah Dinas</span>
+      </div>
+
+      <div
+        ref={previewContainerRef}
+        className="print-only-container report-document max-w-[210mm] mx-auto space-y-6"
+      >
+        {/* HALAMAN 1: SAMPUL RESMI (COVER PAGE A4) */}
+        <div className="a4-sheet px-6 py-10 sm:px-[22mm] sm:py-[24mm] flex flex-col items-center justify-between text-center text-slate-900">
+          <div className="space-y-1.5 font-bold text-base sm:text-[14pt] leading-snug tracking-wide uppercase">
             <div>LAPORAN PELAKSANAAN {bulanUpperLabel}</div>
             <div>TUGAS FUNGSI PENYULUH PERTANIAN</div>
           </div>
 
-          <div className="my-10">
-            <KementanLogo className="w-36 h-36 sm:w-44 sm:h-44 mx-auto" />
+          <div className="my-10 flex flex-col items-center space-y-3">
+            <input
+              ref={logoFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void handleLogoFileSelect(e)}
+              className="hidden"
+              aria-label="Pilih berkas logo laporan"
+            />
+            <button
+              type="button"
+              onClick={() => logoFileInputRef.current?.click()}
+              disabled={uploadingLogo}
+              title="Klik logo untuk mengganti gambar logo sampul laporan"
+              className="group relative inline-flex flex-col items-center justify-center p-2 border border-transparent hover:border-slate-300 hover:bg-slate-50/70 transition-colors cursor-pointer focus:outline-none"
+            >
+              {profilDraft.logoDataUrl ? (
+                <img
+                  src={profilDraft.logoDataUrl}
+                  alt="Logo Sampul Laporan Penyuluh"
+                  className="w-36 h-36 sm:w-44 sm:h-44 object-contain mx-auto"
+                />
+              ) : (
+                <KementanLogo className="w-36 h-36 sm:w-44 sm:h-44 mx-auto" />
+              )}
+              <span className="no-print mt-2 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-sans font-medium bg-white/95 border border-slate-300 text-slate-700 group-hover:border-emerald-700 group-hover:text-emerald-800">
+                <ImagePlus className="w-3 h-3" />
+                <span>{uploadingLogo ? 'Menyimpan logo...' : 'Klik logo untuk ganti'}</span>
+              </span>
+            </button>
+
+            {profilDraft.logoDataUrl && (
+              <button
+                type="button"
+                disabled={uploadingLogo}
+                onClick={() => void handleResetDefaultLogo()}
+                className="no-print inline-flex items-center gap-1 text-[11px] font-sans font-medium text-slate-600 hover:text-slate-900 underline underline-offset-2"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Kembalikan Logo Standar Kementan</span>
+              </button>
+            )}
+
+            {logoStatusMsg && (
+              <div className="no-print text-[11px] font-sans font-medium text-emerald-800">
+                {logoStatusMsg}
+              </div>
+            )}
           </div>
 
-          <div className="space-y-1 font-bold text-sm sm:text-base uppercase">
+          <div className="space-y-1 font-bold text-sm sm:text-[12pt] leading-relaxed uppercase">
             <div>OLEH</div>
             <div>{profilDraft.namaPenyuluh}</div>
-            <div className="font-mono">NIP. {profilDraft.nipPenyuluh}</div>
+            <div>NIP {formatNipDisplay(profilDraft.nipPenyuluh)}</div>
             <div>{profilDraft.jabatan}</div>
           </div>
 
-          <div className="mt-16 space-y-1 font-bold text-sm sm:text-base uppercase">
+          <div className="mt-16 space-y-1 font-bold text-sm sm:text-[12pt] leading-relaxed uppercase">
             <div>{profilDraft.instansiPusat}</div>
             <div>{profilDraft.instansiKementerian}</div>
             <div>TAHUN {tahunLabel}</div>
@@ -810,7 +1326,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
 
         {/* PESAN BILA BELUM ADA KEGIATAN PADA PERIODE INI */}
         {activitySections.length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-300 py-12 px-6 text-center space-y-2">
+          <div className="a4-sheet px-6 py-12 text-center font-sans space-y-2 border-dashed">
             <p className="text-sm font-semibold text-slate-800">
               Belum ada kegiatan diseminasi tercatat pada periode {periodeLabel}.
             </p>
@@ -827,254 +1343,271 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
           </div>
         ) : (
           activitySections.map((sec, idx) => (
-            <div
-              key={sec.kegiatan.id}
-              className="bg-white border border-slate-400 p-6 sm:p-12 space-y-8 text-slate-900 break-before-page"
-            >
-              {/* Indikator Urutan Kegiatan (hanya di tampilan layar) */}
-              <div className="no-print pb-2 border-b border-slate-200 flex items-center justify-between text-[11px] font-mono text-slate-500">
-                <span>
-                  BERKAS KEGIATAN #{idx + 1} · {formatTanggalIndonesia(sec.kegiatan.tanggal)}
-                </span>
-                <span>{sec.poktanNama}</span>
-              </div>
+            <React.Fragment key={sec.kegiatan.id}>
+              {/* LEMBAR A4 1: IDENTITAS KEGIATAN (TABEL 1-5) + PENGESAHAN */}
+              <div className="a4-sheet a4-page-break px-6 py-8 sm:px-[22mm] sm:py-[20mm] flex flex-col justify-between text-slate-900">
+                <div className="space-y-5">
+                  <div className="no-print pb-2 border-b border-slate-200 flex items-center justify-between text-[11px] font-mono text-slate-500">
+                    <span>
+                      BERKAS KEGIATAN #{idx + 1} · {formatTanggalIndonesia(sec.kegiatan.tanggal)}
+                    </span>
+                    <span>{sec.poktanNama}</span>
+                  </div>
 
-              {/* LEMBAR IDENTITAS KEGIATAN (TABEL 1-5) + PENGESAHAN */}
-              <div className="space-y-6">
-                <h3 className="text-center font-bold text-sm sm:text-base uppercase">
-                  KEGIATAN DISEMINASI MATERI, INOVASI DAN INFORMASI PERTANIAN
-                </h3>
+                  <h3 className="text-center font-bold text-sm sm:text-[12pt] leading-snug uppercase">
+                    KEGIATAN DISEMINASI MATERI, INOVASI DAN INFORMASI PERTANIAN
+                  </h3>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse border border-slate-700 text-xs sm:text-sm">
-                    <tbody>
-                      <tr className="border-b border-slate-700">
-                        <td className="w-8 py-1.5 px-2 text-center border-r border-slate-700">1</td>
-                        <td className="w-8 py-1.5 px-2 text-center border-r border-slate-700" />
-                        <td className="w-48 py-1.5 px-2.5 border-r border-slate-700 font-medium">
-                          Penyuluh Pertanian
-                        </td>
-                        <td className="w-6 py-1.5 px-2 text-center border-r border-slate-700" />
-                        <td className="py-1.5 px-2.5" />
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">a</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Nama/NIP</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">
-                          {profilDraft.namaPenyuluh} / {profilDraft.nipPenyuluh}
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">b</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Pangkat/Gol</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{profilDraft.pangkatGol}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">c</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Jabatan</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{profilDraft.jabatan}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">2</td>
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">
-                          Dasar Pelaksanaan
-                        </td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{profilDraft.dasarPelaksanaan}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">3</td>
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">
-                          Materi Diseminasi
-                        </td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5 font-medium">{sec.materiJudul}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">4</td>
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2.5 border-r border-slate-700 font-medium">
-                          Pelaksanaan Kegiatan
-                        </td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700" />
-                        <td className="py-1.5 px-2.5" />
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">a</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">
-                          Waktu Pelaksanaan
-                        </td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{sec.waktuPelaksanaanLengkap}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">b</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Tempat/Lokasi</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{sec.tempatLokasiLengkap}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">c</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Metode</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{sec.kegiatan.jenisKegiatan}</td>
-                      </tr>
-                      <tr className="border-b border-slate-700">
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">d</td>
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Peserta</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">{sec.kegiatan.jumlahPeserta} Orang</td>
-                      </tr>
-                      <tr>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">5</td>
-                        <td className="py-1.5 px-2 border-r border-slate-700" />
-                        <td className="py-1.5 px-2.5 border-r border-slate-700">Hasil Kegiatan</td>
-                        <td className="py-1.5 px-2 text-center border-r border-slate-700">:</td>
-                        <td className="py-1.5 px-2.5">Terlampir</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse border border-slate-800 text-xs sm:text-[11pt] leading-snug">
+                      <tbody>
+                        <tr className="border-b border-slate-800">
+                          <td className="w-8 py-1.5 px-2 text-center border-r border-slate-800">1</td>
+                          <td className="w-8 py-1.5 px-2 text-center border-r border-slate-800" />
+                          <td className="w-44 py-1.5 px-2.5 border-r border-slate-800 font-semibold">
+                            Penyuluh Pertanian
+                          </td>
+                          <td className="w-5 py-1.5 px-1.5 text-center border-r border-slate-800" />
+                          <td className="py-1.5 px-2.5" />
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">a</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Nama/NIP</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">
+                            {profilDraft.namaPenyuluh} / {formatNipDisplay(profilDraft.nipPenyuluh)}
+                          </td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">b</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Pangkat/Gol</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{profilDraft.pangkatGol}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">c</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Jabatan</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{profilDraft.jabatan}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">2</td>
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">
+                            Dasar Pelaksanaan
+                          </td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{profilDraft.dasarPelaksanaan}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">3</td>
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">
+                            Materi Diseminasi
+                          </td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5 font-semibold">{sec.materiJudul}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">4</td>
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2.5 border-r border-slate-800 font-semibold">
+                            Pelaksanaan Kegiatan
+                          </td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800" />
+                          <td className="py-1.5 px-2.5" />
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">a</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">
+                            Waktu Pelaksanaan
+                          </td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{sec.waktuPelaksanaanLengkap}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">b</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Tempat/Lokasi</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{sec.tempatLokasiLengkap}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">c</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Metode</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{sec.kegiatan.jenisKegiatan}</td>
+                        </tr>
+                        <tr className="border-b border-slate-800">
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">d</td>
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Peserta</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">{sec.kegiatan.jumlahPeserta} Orang</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-800">5</td>
+                          <td className="py-1.5 px-2 border-r border-slate-800" />
+                          <td className="py-1.5 px-2.5 border-r border-slate-800">Hasil Kegiatan</td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-800">:</td>
+                          <td className="py-1.5 px-2.5">Terlampir</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
 
                 {/* Blok Pengesahan Koordinator BPP & Penyuluh */}
-                <div className="pt-6 grid grid-cols-1 sm:grid-cols-2 gap-8 text-xs sm:text-sm px-2 sm:px-6">
+                <div className="pt-10 grid grid-cols-1 sm:grid-cols-2 gap-8 text-xs sm:text-[11pt] leading-snug px-1 sm:px-2">
                   <div>
                     <div>Mengetahui</div>
                     <div>Koordinator {profilDraft.unitKerja}</div>
-                    <div className="h-16" />
-                    <div className="font-semibold">{profilDraft.koordinatorNama}</div>
-                    <div>NIP. {profilDraft.koordinatorNip}</div>
+                    <div className="h-20" />
+                    <div className="font-bold">{profilDraft.koordinatorNama}</div>
+                    <div>NIP {formatNipDisplay(profilDraft.koordinatorNip)}</div>
                   </div>
-                  <div className="sm:pl-12">
+                  <div className="sm:pl-10">
                     <div>{sec.bulanTahunLabel}</div>
                     <div>Penyuluh Pertanian</div>
-                    <div className="h-16" />
-                    <div className="font-semibold">{profilDraft.namaPenyuluh}</div>
-                    <div>NIP. {profilDraft.nipPenyuluh}</div>
+                    <div className="h-20" />
+                    <div className="font-bold">{profilDraft.namaPenyuluh}</div>
+                    <div>NIP {formatNipDisplay(profilDraft.nipPenyuluh)}</div>
                   </div>
                 </div>
               </div>
 
-              {/* KATA PENGANTAR */}
-              <div className="pt-8 border-t border-slate-200 space-y-3">
-                <h4 className="text-center font-bold text-sm uppercase">KATA PENGANTAR</h4>
-                <p className="text-xs sm:text-sm leading-relaxed text-justify indent-8">
-                  {sec.kataPengantar}
-                </p>
+              {/* LEMBAR A4 2: KATA PENGANTAR & PENDAHULUAN */}
+              <div className="a4-sheet a4-page-break px-6 py-8 sm:px-[22mm] sm:py-[20mm] space-y-6 text-slate-900">
+                <div className="space-y-3">
+                  <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">
+                    KATA PENGANTAR
+                  </h4>
+                  <p className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8">
+                    {sec.kataPengantar}
+                  </p>
+                </div>
+
+                <div className="pt-4 space-y-4">
+                  <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">
+                    PENDAHULUAN
+                  </h4>
+                  <div className="space-y-2">
+                    <div className="font-bold text-xs sm:text-[11pt]">Latar Belakang</div>
+                    {sec.latarBelakangParagraf.map((para, pIdx) => (
+                      <p
+                        key={pIdx}
+                        className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8"
+                      >
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    <div className="font-bold text-xs sm:text-[11pt]">Tujuan</div>
+                    <ol className="list-decimal pl-8 space-y-1.5 text-xs sm:text-[11pt] leading-[1.6] text-justify">
+                      {sec.tujuanList.map((t, tIdx) => (
+                        <li key={tIdx}>{t}</li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
               </div>
 
-              {/* PENDAHULUAN */}
-              <div className="pt-6 border-t border-slate-200 space-y-4">
-                <h4 className="text-center font-bold text-sm uppercase">PENDAHULUAN</h4>
-                <div className="space-y-2">
-                  <div className="font-bold text-xs sm:text-sm">Latar Belakang</div>
-                  {sec.latarBelakangParagraf.map((para, pIdx) => (
+              {/* LEMBAR A4 3: MATERI DISEMINASI, PELAKSANAAN & HASIL KEGIATAN */}
+              <div className="a4-sheet a4-page-break px-6 py-8 sm:px-[22mm] sm:py-[20mm] space-y-6 text-slate-900">
+                <div className="space-y-3">
+                  <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">
+                    MATERI DISEMINASI INFORMASI PERTANIAN
+                  </h4>
+                  <div className="font-bold text-xs sm:text-[11pt]">{sec.materiJudul}</div>
+                  {sec.materiParagraf.map((para, mIdx) => (
                     <p
-                      key={pIdx}
-                      className="text-xs sm:text-sm leading-relaxed text-justify indent-8"
+                      key={mIdx}
+                      className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8"
                     >
                       {para}
                     </p>
                   ))}
                 </div>
-                <div className="space-y-2">
-                  <div className="font-bold text-xs sm:text-sm">Tujuan</div>
-                  <ol className="list-decimal pl-6 space-y-1 text-xs sm:text-sm">
-                    {sec.tujuanList.map((t, tIdx) => (
-                      <li key={tIdx}>{t}</li>
+
+                <div className="pt-4 space-y-4">
+                  <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">
+                    PELAKSANAAN KEGIATAN
+                  </h4>
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-xs sm:text-[11pt]">Waktu dan Tempat</div>
+                    {sec.pelaksanaanWaktuTempat.map((p, i) => (
+                      <p
+                        key={i}
+                        className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8"
+                      >
+                        {p}
+                      </p>
                     ))}
-                  </ol>
-                </div>
-              </div>
-
-              {/* MATERI DISEMINASI INFORMASI PERTANIAN */}
-              <div className="pt-6 border-t border-slate-200 space-y-3">
-                <h4 className="text-center font-bold text-sm uppercase">
-                  MATERI DISEMINASI INFORMASI PERTANIAN
-                </h4>
-                <div className="font-bold text-xs sm:text-sm">{sec.materiJudul}</div>
-                {sec.materiParagraf.map((para, mIdx) => (
-                  <p
-                    key={mIdx}
-                    className="text-xs sm:text-sm leading-relaxed text-justify indent-8"
-                  >
-                    {para}
-                  </p>
-                ))}
-              </div>
-
-              {/* PELAKSANAAN KEGIATAN & HASIL KEGIATAN */}
-              <div className="pt-6 border-t border-slate-200 space-y-4">
-                <h4 className="text-center font-bold text-sm uppercase">PELAKSANAAN KEGIATAN</h4>
-                <div className="space-y-1.5">
-                  <div className="font-bold text-xs sm:text-sm">Waktu dan Tempat</div>
-                  {sec.pelaksanaanWaktuTempat.map((p, i) => (
-                    <p key={i} className="text-xs sm:text-sm leading-relaxed indent-8">
-                      {p}
-                    </p>
-                  ))}
-                </div>
-                <div className="space-y-1.5">
-                  <div className="font-bold text-xs sm:text-sm">Sasaran dan Jumlah Peserta</div>
-                  {sec.pelaksanaanSasaranPeserta.map((p, i) => (
-                    <p key={i} className="text-xs sm:text-sm leading-relaxed indent-8">
-                      {p}
-                    </p>
-                  ))}
-                </div>
-                <div className="space-y-1.5">
-                  <div className="font-bold text-xs sm:text-sm">Metoda dan Media</div>
-                  {sec.pelaksanaanMetodaMedia.map((p, i) => (
-                    <p key={i} className="text-xs sm:text-sm leading-relaxed indent-8">
-                      {p}
-                    </p>
-                  ))}
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-xs sm:text-[11pt]">Sasaran dan Jumlah Peserta</div>
+                    {sec.pelaksanaanSasaranPeserta.map((p, i) => (
+                      <p
+                        key={i}
+                        className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8"
+                      >
+                        {p}
+                      </p>
+                    ))}
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-xs sm:text-[11pt]">Metoda dan Media</div>
+                    {sec.pelaksanaanMetodaMedia.map((p, i) => (
+                      <p
+                        key={i}
+                        className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8"
+                      >
+                        {p}
+                      </p>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="pt-4 space-y-2">
-                  <h4 className="text-center font-bold text-sm uppercase">HASIL KEGIATAN</h4>
-                  <p className="text-xs sm:text-sm leading-relaxed text-justify indent-8">
+                  <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">
+                    HASIL KEGIATAN
+                  </h4>
+                  <p className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8">
                     {sec.hasilParagraf}
                   </p>
                 </div>
               </div>
 
-              {/* LAMPIRAN: 1. SINOPSIS & 2. FOTO KEGIATAN */}
-              <div className="pt-6 border-t border-slate-200 space-y-5">
-                <div className="space-y-1 font-bold text-xs sm:text-sm">
+              {/* LEMBAR A4 4: LAMPIRAN 1 — SINOPSIS MEDIA PENYULUHAN */}
+              <div className="a4-sheet a4-page-break px-6 py-8 sm:px-[22mm] sm:py-[20mm] space-y-5 text-slate-900">
+                <div className="space-y-1 font-bold text-xs sm:text-[11pt]">
                   <div>LAMPIRAN</div>
                   <div>1. Media penyuluhan</div>
                 </div>
 
-                <h4 className="text-center font-bold text-sm uppercase">SINOPSIS</h4>
+                <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">SINOPSIS</h4>
 
-                <div className="font-bold text-xs sm:text-sm">Judul : {sec.materiJudul}</div>
+                <div className="font-bold text-xs sm:text-[11pt]">Judul : {sec.materiJudul}</div>
 
                 <div className="space-y-2">
-                  <div className="font-bold underline text-xs sm:text-sm">Bagian Awal</div>
-                  <p className="text-xs sm:text-sm leading-relaxed text-justify indent-8">
+                  <div className="font-bold underline text-xs sm:text-[11pt]">Bagian Awal</div>
+                  <p className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8">
                     {sec.sinopsisBagianAwal}
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <div className="font-bold underline text-xs sm:text-sm">Bagian Utama</div>
+                  <div className="font-bold underline text-xs sm:text-[11pt]">Bagian Utama</div>
                   {sec.sinopsisBagianUtama.map((p, i) => (
                     <p
                       key={i}
-                      className="text-xs sm:text-sm leading-relaxed text-justify indent-8"
+                      className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8"
                     >
                       {p}
                     </p>
@@ -1082,89 +1615,96 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="font-bold underline text-xs sm:text-sm">Bagian Akhir</div>
-                  <p className="text-xs sm:text-sm leading-relaxed text-justify indent-8">
+                  <div className="font-bold underline text-xs sm:text-[11pt]">Bagian Akhir</div>
+                  <p className="text-xs sm:text-[11pt] leading-[1.6] text-justify indent-8">
                     {sec.sinopsisBagianAkhir}
                   </p>
                 </div>
 
-                <div className="pt-4 flex justify-end text-xs sm:text-sm">
-                  <div className="w-60 text-left">
+                <div className="pt-6 flex justify-end text-xs sm:text-[11pt] leading-snug">
+                  <div className="w-64 text-left">
                     <div>
                       {profilDraft.tempatSinopsis}, {sec.tahunLabel}
                     </div>
                     <div>Penyusun Sinopsis</div>
-                    <div className="h-14" />
+                    <div className="h-16" />
                     <div className="font-bold underline uppercase">
                       {profilDraft.namaPenyuluh}
                     </div>
                   </div>
                 </div>
-
-                {/* 2. FOTO KEGIATAN */}
-                <div className="pt-6 border-t border-slate-200 space-y-4">
-                  <div className="font-bold text-xs sm:text-sm">
-                    2. Dokumentasi / FOTO KEGIATAN
-                  </div>
-
-                  {sec.attachedPhotos.length === 0 ? (
-                    <div className="border border-dashed border-slate-300 py-5 px-4 text-center text-xs text-slate-500">
-                      Belum ada foto dokumentasi untuk tanggal {formatTanggalIndonesia(sec.kegiatan.tanggal)}.
-                      Unggah foto melalui formulir di atas dan pilih tanggal kegiatan ini agar langsung tampil.
-                    </div>
-                  ) : (
-                    <div className="space-y-5">
-                      {sec.attachedPhotos.map((dok) => (
-                        <div key={dok.id} className="space-y-2 border border-slate-300 p-3">
-                          <img
-                            src={dok.fotoDataUrl}
-                            alt={dok.judulKegiatan}
-                            referrerPolicy="no-referrer"
-                            className="w-full max-h-96 object-cover border border-slate-200"
-                          />
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="space-y-0.5 text-xs">
-                              <div className="font-bold text-slate-900">
-                                {formatTanggalIndonesia(dok.tanggal)} — {dok.judulKegiatan}
-                              </div>
-                              <p className="text-slate-700">{dok.keterangan}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void onDeleteDokumentasi(dok.id)}
-                              className="no-print inline-flex items-center gap-1 text-[11px] text-red-700 hover:text-red-900"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Hapus Foto</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
-            </div>
+
+              {/* LEMBAR A4 5: LAMPIRAN 2 — DOKUMENTASI / FOTO KEGIATAN */}
+              <div className="a4-sheet a4-page-break px-6 py-8 sm:px-[22mm] sm:py-[20mm] space-y-5 text-slate-900">
+                <div className="font-bold text-xs sm:text-[11pt]">
+                  2. Dokumentasi / FOTO KEGIATAN
+                </div>
+
+                {sec.attachedPhotos.length === 0 ? (
+                  <div className="border border-dashed border-slate-300 py-8 px-4 text-center font-sans text-xs text-slate-500">
+                    Belum ada foto dokumentasi untuk tanggal{' '}
+                    {formatTanggalIndonesia(sec.kegiatan.tanggal)}. Unggah foto melalui formulir di
+                    atas dan pilih tanggal kegiatan ini agar langsung tampil.
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {sec.attachedPhotos.map((dok) => (
+                      <div
+                        key={dok.id}
+                        className="space-y-2.5 border border-slate-300 p-3 break-inside-avoid"
+                      >
+                        <img
+                          src={dok.fotoDataUrl}
+                          alt={dok.judulKegiatan}
+                          referrerPolicy="no-referrer"
+                          className="w-full max-h-[115mm] object-contain mx-auto bg-slate-50 border border-slate-200"
+                        />
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5 text-xs sm:text-[10.5pt] leading-snug">
+                            <div className="font-bold text-slate-900">
+                              {formatTanggalIndonesia(dok.tanggal)} — {dok.judulKegiatan}
+                            </div>
+                            <p className="text-slate-700">{dok.keterangan}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteDokumentasi(dok.id)}
+                            className="no-print inline-flex items-center gap-1 font-sans text-[11px] text-red-700 hover:text-red-900"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Hapus Foto</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </React.Fragment>
           ))
         )}
 
         {/* LAMPIRAN FOTO TAMBAHAN PERIODE YANG BELUM TERKAIT KEGIATAN SPESIFIK */}
         {unmatchedDocs.length > 0 && (
-          <div className="bg-white border border-slate-400 p-6 sm:p-12 space-y-5 text-slate-900 break-before-page">
-            <h4 className="text-center font-bold text-sm uppercase">
+          <div className="a4-sheet a4-page-break px-6 py-8 sm:px-[22mm] sm:py-[20mm] space-y-5 text-slate-900">
+            <h4 className="text-center font-bold text-sm sm:text-[12pt] uppercase">
               LAMPIRAN DOKUMENTASI FOTO KEGIATAN ({periodeLabel.toUpperCase()})
             </h4>
             <div className="space-y-5">
               {unmatchedDocs.map((dok) => (
-                <div key={dok.id} className="space-y-2 border border-slate-300 p-3">
+                <div
+                  key={dok.id}
+                  className="space-y-2.5 border border-slate-300 p-3 break-inside-avoid"
+                >
                   <img
                     src={dok.fotoDataUrl}
                     alt={dok.judulKegiatan}
                     referrerPolicy="no-referrer"
-                    className="w-full max-h-96 object-cover border border-slate-200"
+                    className="w-full max-h-[115mm] object-contain mx-auto bg-slate-50 border border-slate-200"
                   />
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-0.5 text-xs">
+                    <div className="space-y-0.5 text-xs sm:text-[10.5pt] leading-snug">
                       <div className="font-bold text-slate-900">
                         {formatTanggalIndonesia(dok.tanggal)} — {dok.judulKegiatan}
                       </div>
@@ -1173,7 +1713,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => void onDeleteDokumentasi(dok.id)}
-                      className="no-print inline-flex items-center gap-1 text-[11px] text-red-700 hover:text-red-900"
+                      className="no-print inline-flex items-center gap-1 font-sans text-[11px] text-red-700 hover:text-red-900"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Hapus Foto</span>

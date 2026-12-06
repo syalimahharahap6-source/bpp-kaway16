@@ -19,6 +19,7 @@ export const DEFAULT_LAPORAN_PROFIL: LaporanProfilPenyuluh = {
   koordinatorNip: '19690914 199303 1 005',
   instansiPusat: 'PUSAT PENYULUHAN PERTANIAN',
   instansiKementerian: 'BPPSDMP – KEMENTERIAN PERTANIAN',
+  logoDataUrl: '',
 };
 
 export const INITIAL_KELOMPOK_TANI: KelompokTani[] = [
@@ -268,4 +269,17 @@ export function formatHariTanggalIndonesia(isoDate: string): string {
   const dateObj = new Date(y, m - 1, d);
   const hari = HARI_INDONESIA[dateObj.getDay()] ?? '';
   return `${hari}, ${formatTanggalIndonesia(isoDate)}`;
+}
+
+export function formatNipDisplay(raw: string | undefined): string {
+  const cleaned = (raw ?? '')
+    .trim()
+    .replace(/^nip\.?\s*/i, '')
+    .trim();
+  if (!cleaned) return '-';
+  const digitsOnly = cleaned.replace(/\D/g, '');
+  if (digitsOnly.length === 18 && /^[\d\s.\-]+$/.test(cleaned)) {
+    return `${digitsOnly.slice(0, 8)} ${digitsOnly.slice(8, 14)} ${digitsOnly.slice(14, 15)} ${digitsOnly.slice(15, 18)}`;
+  }
+  return cleaned.replace(/\s+/g, ' ');
 }

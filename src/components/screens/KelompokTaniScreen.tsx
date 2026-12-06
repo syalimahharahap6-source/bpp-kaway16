@@ -5,9 +5,9 @@ import { AnggotaKelompok, KelompokTani } from '../../types';
 interface KelompokTaniScreenProps {
   kelompokList: KelompokTani[];
   anggotaList: AnggotaKelompok[];
-  onAddKelompok: (data: Omit<KelompokTani, 'id'>) => void;
-  onUpdateKelompok: (data: KelompokTani) => void;
-  onDeleteKelompok: (id: string) => void;
+  onAddKelompok: (data: Omit<KelompokTani, 'id'>) => Promise<void> | void;
+  onUpdateKelompok: (data: KelompokTani) => Promise<void> | void;
+  onDeleteKelompok: (id: string) => Promise<void> | void;
   onOpenAnggotaForKelompok: (kelompokId: string) => void;
 }
 
@@ -23,6 +23,7 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
   const [modalMode, setModalMode] = useState<'add' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KelompokTani | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const [formState, setFormState] = useState({
     kode: '',
@@ -35,16 +36,25 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
   const [formError, setFormError] = useState('');
 
   const filteredList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return kelompokList;
-    return kelompokList.filter(
-      (k) =>
-        k.nama.toLowerCase().includes(q) ||
-        k.desa.toLowerCase().includes(q) ||
-        k.ketua.toLowerCase().includes(q) ||
-        k.kode.toLowerCase().includes(q) ||
-        k.komoditas.toLowerCase().includes(q)
-    );
+    const tokens = searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return kelompokList;
+    return kelompokList.filter((k) => {
+      const haystack = [
+        k.nama,
+        k.desa,
+        k.ketua,
+        k.kode,
+        k.komoditas,
+        String(k.tahunBerdiri),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
   }, [kelompokList, searchQuery]);
 
   const countAnggota = (kelompokId: string) =>
@@ -79,51 +89,87 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
     setModalMode('edit');
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState.nama.trim() || !formState.desa.trim() || !formState.ketua.trim()) {
-      setFormError('Nama kelompok tani, desa/gampong, dan nama ketua wajib diisi.');
+    const nama = formState.nama.trim();
+    const desa = formState.desa.trim();
+    const ketua = formState.ketua.trim();
+    const komoditas = formState.komoditas.trim() || 'Padi Sawah';
+    const kode = formState.kode.trim() || `KT-KW16-${Date.now().toString().slice(-3)}`;
+
+    if (nama.length < 2 || desa.length < 2 || ketua.length < 2) {
+      setFormError('Nama kelompok tani, desa/gampong, dan nama ketua minimal 2 karakter.');
       return;
     }
 
-    if (modalMode === 'add') {
-      onAddKelompok({
-        kode: formState.kode.trim() || `KT-KW16-${Date.now().toString().slice(-3)}`,
-        nama: formState.nama.trim(),
-        desa: formState.desa.trim(),
-        komoditas: formState.komoditas.trim() || 'Padi Sawah',
-        ketua: formState.ketua.trim(),
-        tahunBerdiri: Number(formState.tahunBerdiri) || 2026,
-      });
-    } else if (modalMode === 'edit' && editingId) {
-      onUpdateKelompok({
-        id: editingId,
-        kode: formState.kode.trim(),
-        nama: formState.nama.trim(),
-        desa: formState.desa.trim(),
-        komoditas: formState.komoditas.trim(),
-        ketua: formState.ketua.trim(),
-        tahunBerdiri: Number(formState.tahunBerdiri) || 2026,
-      });
+    setSaving(true);
+    setFormError('');
+    try {
+      if (modalMode === 'add') {
+        await onAddKelompok({
+          kode,
+          nama,
+          desa,
+          komoditas,
+          ketua,
+          tahunBerdiri: Number(formState.tahunBerdiri) || 2026,
+        });
+      } else if (modalMode === 'edit' && editingId) {
+        await onUpdateKelompok({
+          id: editingId,
+          kode,
+          nama,
+          desa,
+          komoditas,
+          ketua,
+          tahunBerdiri: Number(formState.tahunBerdiri) || 2026,
+        });
+      }
+      setModalMode(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal menyimpan data kelompok tani.');
+    } finally {
+      setSaving(false);
     }
-    setModalMode(null);
   };
 
   return (
     <div className="bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
       {/* Toolbar Pencarian & Tambah Kelompok Tani */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari kelompok tani, gampong, komoditas, atau ketua..."
-            aria-label="Kolom pencarian kelompok tani"
-            className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
-          />
-        </div>
+        <form
+          onSubmit={(e) => e.preventDefault()}
+          className="flex items-stretch flex-1 max-w-md"
+        >
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari kelompok tani, gampong, komoditas, atau ketua..."
+              aria-label="Kolom pencarian kelompok tani"
+              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-r-0 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 border border-emerald-800 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Cari</span>
+          </button>
+        </form>
 
         <button
           type="button"
@@ -242,8 +288,12 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-poktan-title"
+          onClick={() => !saving && setModalMode(null)}
         >
-          <div className="bg-white border border-slate-400 w-full max-w-lg p-5 sm:p-6 space-y-4">
+          <div
+            className="bg-white border border-slate-400 w-full max-w-lg p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 id="modal-poktan-title" className="font-display text-base font-bold text-slate-900">
                 {modalMode === 'add' ? 'Tambah Data Kelompok Tani' : 'Ubah Data Kelompok Tani'}
@@ -258,7 +308,7 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-3.5">
+            <form onSubmit={(e) => void handleSave(e)} className="space-y-3.5">
               {formError && (
                 <div className="p-2.5 border border-red-300 bg-red-50 text-xs text-red-800">
                   {formError}
@@ -355,9 +405,10 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900"
+                  disabled={saving}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50"
                 >
-                  Simpan Data
+                  {saving ? 'Menyimpan...' : 'Simpan Data'}
                 </button>
               </div>
             </form>
@@ -371,8 +422,12 @@ export const KelompokTaniScreen: React.FC<KelompokTaniScreenProps> = ({
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          onClick={() => setDeleteTarget(null)}
         >
-          <div className="bg-white border border-slate-400 w-full max-w-sm p-5 space-y-4">
+          <div
+            className="bg-white border border-slate-400 w-full max-w-sm p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="font-display text-base font-bold text-slate-900">
               Hapus Data Kelompok Tani?
             </h3>

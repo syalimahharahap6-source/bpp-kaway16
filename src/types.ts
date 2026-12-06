@@ -74,4 +74,5 @@ export interface LaporanProfilPenyuluh {
   koordinatorNip: string;
   instansiPusat: string;
   instansiKementerian: string;
+  logoDataUrl?: string;
 }

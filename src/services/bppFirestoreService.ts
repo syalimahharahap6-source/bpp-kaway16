@@ -44,6 +44,18 @@ function sanitizeCode(value: string, fallback: string): string {
   return cleaned.length >= 2 ? cleaned : fallback;
 }
 
+function sanitizeLogoDataUrl(value: string | undefined): string {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.length <= 250000 &&
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
 export async function ensureUserProfile(user: User): Promise<void> {
   const path = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
@@ -117,6 +129,7 @@ export function subscribeUserProfile(
         instansiKementerian: String(
           data.instansiKementerian ?? DEFAULT_LAPORAN_PROFIL.instansiKementerian
         ),
+        logoDataUrl: String(data.logoDataUrl ?? ''),
       });
     },
     (error) => {
@@ -148,6 +161,7 @@ export async function saveUserReportProfile(
       koordinatorNip: clampOptionalString(profil.koordinatorNip, 60),
       instansiPusat: clampOptionalString(profil.instansiPusat, 120),
       instansiKementerian: clampOptionalString(profil.instansiKementerian, 120),
+      logoDataUrl: sanitizeLogoDataUrl(profil.logoDataUrl),
       updatedAt: serverTimestamp(),
     };
 

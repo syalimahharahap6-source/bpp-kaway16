@@ -52,6 +52,7 @@ service cloud.firestore {
           'koordinatorNip',
           'instansiPusat',
           'instansiKementerian',
+          'logoDataUrl',
           'createdAt',
           'updatedAt'
         ])
@@ -69,6 +70,7 @@ service cloud.firestore {
         && (!('koordinatorNip' in data) || (data.koordinatorNip is string && data.koordinatorNip.size() <= 60))
         && (!('instansiPusat' in data) || (data.instansiPusat is string && data.instansiPusat.size() <= 120))
         && (!('instansiKementerian' in data) || (data.instansiKementerian is string && data.instansiKementerian.size() <= 120))
+        && (!('logoDataUrl' in data) || (data.logoDataUrl is string && data.logoDataUrl.size() <= 250000 && data.logoDataUrl.matches('^(|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -195,6 +197,7 @@ service cloud.firestore {
           'koordinatorNip',
           'instansiPusat',
           'instansiKementerian',
+          'logoDataUrl',
           'updatedAt'
         ]);
       allow delete: if false;

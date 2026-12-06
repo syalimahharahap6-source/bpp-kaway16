@@ -7,9 +7,9 @@ interface AnggotaScreenProps {
   anggotaList: AnggotaKelompok[];
   selectedKelompokId: string;
   onSelectKelompok: (kelompokId: string) => void;
-  onAddAnggota: (data: Omit<AnggotaKelompok, 'id'>) => void;
-  onUpdateAnggota: (data: AnggotaKelompok) => void;
-  onDeleteAnggota: (id: string) => void;
+  onAddAnggota: (data: Omit<AnggotaKelompok, 'id'>) => Promise<void> | void;
+  onUpdateAnggota: (data: AnggotaKelompok) => Promise<void> | void;
+  onDeleteAnggota: (id: string) => Promise<void> | void;
 }
 
 const JABATAN_OPTIONS: AnggotaKelompok['jabatan'][] = [
@@ -32,6 +32,7 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
   const [modalMode, setModalMode] = useState<'add' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AnggotaKelompok | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const [formState, setFormState] = useState({
     nik: '',
@@ -51,14 +52,18 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
   const membersInGroup = useMemo(() => {
     if (!selectedKelompok) return [];
     const base = anggotaList.filter((a) => a.kelompokId === selectedKelompok.id);
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (a) =>
-        a.nama.toLowerCase().includes(q) ||
-        a.nik.toLowerCase().includes(q) ||
-        a.jabatan.toLowerCase().includes(q)
-    );
+    const tokens = searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return base;
+    return base.filter((a) => {
+      const haystack = [a.nama, a.nik, a.jabatan, a.komoditas, a.noHp]
+        .join(' ')
+        .toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
   }, [anggotaList, selectedKelompok, searchQuery]);
 
   const openAddModal = () => {
@@ -89,37 +94,51 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
     setModalMode('edit');
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedKelompok) return;
-    if (!formState.nama.trim() || !formState.nik.trim()) {
-      setFormError('NIK dan Nama Anggota wajib diisi.');
+    const nik = formState.nik.trim();
+    const nama = formState.nama.trim();
+    if (nik.length < 4) {
+      setFormError('NIK anggota wajib diisi minimal 4 karakter.');
+      return;
+    }
+    if (nama.length < 2) {
+      setFormError('Nama lengkap anggota wajib diisi minimal 2 karakter.');
       return;
     }
 
-    if (modalMode === 'add') {
-      onAddAnggota({
-        kelompokId: selectedKelompok.id,
-        nik: formState.nik.trim(),
-        nama: formState.nama.trim(),
-        jabatan: formState.jabatan,
-        noHp: formState.noHp.trim() || '-',
-        luasLahanHa: Number(formState.luasLahanHa) || 0,
-        komoditas: formState.komoditas.trim() || selectedKelompok.komoditas,
-      });
-    } else if (modalMode === 'edit' && editingId) {
-      onUpdateAnggota({
-        id: editingId,
-        kelompokId: selectedKelompok.id,
-        nik: formState.nik.trim(),
-        nama: formState.nama.trim(),
-        jabatan: formState.jabatan,
-        noHp: formState.noHp.trim() || '-',
-        luasLahanHa: Number(formState.luasLahanHa) || 0,
-        komoditas: formState.komoditas.trim(),
-      });
+    setSaving(true);
+    setFormError('');
+    try {
+      if (modalMode === 'add') {
+        await onAddAnggota({
+          kelompokId: selectedKelompok.id,
+          nik,
+          nama,
+          jabatan: formState.jabatan,
+          noHp: formState.noHp.trim() || '-',
+          luasLahanHa: Number(formState.luasLahanHa) || 0,
+          komoditas: formState.komoditas.trim() || selectedKelompok.komoditas,
+        });
+      } else if (modalMode === 'edit' && editingId) {
+        await onUpdateAnggota({
+          id: editingId,
+          kelompokId: selectedKelompok.id,
+          nik,
+          nama,
+          jabatan: formState.jabatan,
+          noHp: formState.noHp.trim() || '-',
+          luasLahanHa: Number(formState.luasLahanHa) || 0,
+          komoditas: formState.komoditas.trim() || selectedKelompok.komoditas,
+        });
+      }
+      setModalMode(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal menyimpan data anggota.');
+    } finally {
+      setSaving(false);
     }
-    setModalMode(null);
   };
 
   return (
@@ -169,17 +188,39 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
 
       {/* Pencarian Anggota & Tombol Tambah Anggota */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama anggota, jabatan, atau NIK..."
-            aria-label="Cari anggota kelompok tani"
-            className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
-          />
-        </div>
+        <form
+          onSubmit={(e) => e.preventDefault()}
+          className="flex items-stretch flex-1 max-w-md"
+        >
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama anggota, jabatan, komoditas, atau NIK..."
+              aria-label="Cari anggota kelompok tani"
+              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-r-0 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 border border-emerald-800 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Cari</span>
+          </button>
+        </form>
 
         <button
           type="button"
@@ -222,15 +263,27 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
               <tr>
                 <td colSpan={8} className="py-10 text-center space-y-2">
                   <div className="text-slate-600">
-                    Belum ada data anggota pada kelompok tani ini.
+                    {searchQuery.trim()
+                      ? `Tidak ada anggota yang cocok dengan pencarian "${searchQuery}".`
+                      : 'Belum ada data anggota pada kelompok tani ini.'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={openAddModal}
-                    className="text-xs font-semibold text-slate-900 underline underline-offset-2"
-                  >
-                    + Tambah anggota pertama
-                  </button>
+                  {searchQuery.trim() ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="text-xs font-semibold text-slate-900 underline underline-offset-2"
+                    >
+                      Atur ulang pencarian
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={openAddModal}
+                      className="text-xs font-semibold text-slate-900 underline underline-offset-2"
+                    >
+                      + Tambah anggota pertama
+                    </button>
+                  )}
                 </td>
               </tr>
             ) : (
@@ -285,8 +338,12 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-anggota-title"
+          onClick={() => !saving && setModalMode(null)}
         >
-          <div className="bg-white border border-slate-400 w-full max-w-lg p-5 sm:p-6 space-y-4">
+          <div
+            className="bg-white border border-slate-400 w-full max-w-lg p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3
@@ -309,7 +366,7 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-3.5">
+            <form onSubmit={(e) => void handleSave(e)} className="space-y-3.5">
               {formError && (
                 <div className="p-2.5 border border-red-300 bg-red-50 text-xs text-red-800">
                   {formError}
@@ -408,9 +465,10 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900"
+                  disabled={saving}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50"
                 >
-                  Simpan Anggota
+                  {saving ? 'Menyimpan...' : 'Simpan Anggota'}
                 </button>
               </div>
             </form>
@@ -424,8 +482,12 @@ export const AnggotaScreen: React.FC<AnggotaScreenProps> = ({
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          onClick={() => setDeleteTarget(null)}
         >
-          <div className="bg-white border border-slate-400 w-full max-w-sm p-5 space-y-4">
+          <div
+            className="bg-white border border-slate-400 w-full max-w-sm p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="font-display text-base font-bold text-slate-900">
               Hapus Data Anggota?
             </h3>

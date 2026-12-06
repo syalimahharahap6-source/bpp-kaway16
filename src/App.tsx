@@ -69,6 +69,12 @@ export default function App() {
   const [kegiatanList, setKegiatanList] = useState<KegiatanPenyuluhan[]>([]);
   const [dokumentasiList, setDokumentasiList] = useState<DokumentasiFoto[]>([]);
   const [selectedKelompokId, setSelectedKelompokId] = useState<string>('');
+  const [pendingReportSearch, setPendingReportSearch] = useState<string>('');
+  const [pendingReportSelection, setPendingReportSelection] = useState<{
+    bulan: string;
+    tahun: string;
+    kegiatanId: string;
+  } | null>(null);
 
   // Track Firebase Auth session
   useEffect(() => {
@@ -334,6 +340,10 @@ export default function App() {
           kegiatanList={kegiatanList}
           dokumentasiList={dokumentasiList}
           onNavigate={setActiveScreen}
+          onQuickSearchLaporan={(keyword) => {
+            setPendingReportSearch(keyword);
+            setActiveScreen('laporan');
+          }}
           onSeedSampleData={authUser.emailVerified ? handleSeedSampleData : undefined}
           seeding={seeding}
         />
@@ -343,9 +353,9 @@ export default function App() {
         <KelompokTaniScreen
           kelompokList={kelompokList}
           anggotaList={anggotaList}
-          onAddKelompok={(d) => void handleAddKelompok(d)}
-          onUpdateKelompok={(d) => void handleUpdateKelompok(d)}
-          onDeleteKelompok={(id) => void handleDeleteKelompok(id)}
+          onAddKelompok={handleAddKelompok}
+          onUpdateKelompok={handleUpdateKelompok}
+          onDeleteKelompok={handleDeleteKelompok}
           onOpenAnggotaForKelompok={handleOpenAnggotaForKelompok}
         />
       )}
@@ -356,9 +366,9 @@ export default function App() {
           anggotaList={anggotaList}
           selectedKelompokId={selectedKelompokId}
           onSelectKelompok={setSelectedKelompokId}
-          onAddAnggota={(d) => void handleAddAnggota(d)}
-          onUpdateAnggota={(d) => void handleUpdateAnggota(d)}
-          onDeleteAnggota={(id) => void handleDeleteAnggota(id)}
+          onAddAnggota={handleAddAnggota}
+          onUpdateAnggota={handleUpdateAnggota}
+          onDeleteAnggota={handleDeleteAnggota}
         />
       )}
 
@@ -366,11 +376,21 @@ export default function App() {
         <KegiatanScreen
           kelompokList={kelompokList}
           kegiatanList={kegiatanList}
+          dokumentasiList={dokumentasiList}
           loggedInUser={loggedInUserName}
           onAddKegiatan={handleAddKegiatan}
           onUpdateKegiatan={handleUpdateKegiatan}
           onDeleteKegiatan={handleDeleteKegiatan}
           onAddDokumentasi={handleAddDokumentasi}
+          onDeleteDokumentasi={handleDeleteDokumentasi}
+          onOpenInLaporan={(kegiatan) => {
+            setPendingReportSelection({
+              bulan: kegiatan.tanggal.slice(5, 7),
+              tahun: kegiatan.tanggal.slice(0, 4),
+              kegiatanId: kegiatan.id,
+            });
+            setActiveScreen('laporan');
+          }}
         />
       )}
 
@@ -384,6 +404,10 @@ export default function App() {
           onNavigateToKegiatan={() => setActiveScreen('kegiatan')}
           onAddDokumentasi={handleAddDokumentasi}
           onDeleteDokumentasi={handleDeleteDokumentasi}
+          initialSearchKeyword={pendingReportSearch}
+          onConsumeInitialSearch={() => setPendingReportSearch('')}
+          initialSelection={pendingReportSelection}
+          onConsumeInitialSelection={() => setPendingReportSelection(null)}
         />
       )}
     </SystemSidebarLayout>
