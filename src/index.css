@@ -104,3 +104,34 @@
     page-break-before: always;
   }
 }
+
+@keyframes bpp-marquee-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.bpp-marquee-wrapper {
+  overflow: hidden;
+  width: 100%;
+}
+
+.bpp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: bpp-marquee-scroll 22s linear infinite;
+}
+
+.bpp-marquee-wrapper:hover .bpp-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bpp-marquee-track {
+    animation: none;
+  }
+}
+
