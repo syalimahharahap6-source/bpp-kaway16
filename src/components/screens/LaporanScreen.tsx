@@ -597,14 +597,14 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                     value={searchKeyword}
                     onChange={(e) => handleSearchChange(e.target.value)}
                     placeholder="Ketik kata kunci: Gambas, Panen, Maret 2026..."
-                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-r-0 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
+                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-l-lg border border-r-0 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
                   />
                   {searchKeyword && (
                     <button
                       type="button"
                       onClick={handleResetSearch}
                       aria-label="Hapus kata kunci pencarian"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -612,7 +612,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 </div>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 border border-emerald-800 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-r-lg bg-emerald-800 hover:bg-emerald-900 border border-emerald-800 shadow-xs transition-all whitespace-nowrap shrink-0"
                 >
                   <Search className="w-3.5 h-3.5" />
                   <span>Cari</span>
@@ -699,7 +699,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
               type="button"
               onClick={() => void handleDownloadPDF()}
               disabled={exportingPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 shadow-xs hover:shadow-sm transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               <FileDown className="w-3.5 h-3.5" />
               <span>{exportingPdf ? 'Menyusun PDF...' : 'Unduh PDF'}</span>
@@ -708,7 +708,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
               type="button"
               onClick={() => void handleDownloadDOCX()}
               disabled={exportingDocx}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 shadow-xs hover:shadow-sm transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>{exportingDocx ? 'Menyusun DOCX...' : 'Unduh DOCX'}</span>
@@ -716,7 +716,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-lg bg-emerald-800 hover:bg-emerald-900 shadow-sm hover:shadow transition-all whitespace-nowrap shrink-0"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Cetak Laporan</span>
@@ -751,9 +751,9 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedKegiatanId('ALL')}
-                  className={`px-2.5 py-1 text-[11px] font-medium border transition-colors ${
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-all ${
                     selectedKegiatanId === 'ALL'
-                      ? 'bg-emerald-800 text-white border-emerald-800'
+                      ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
@@ -773,9 +773,9 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                           block: 'start',
                         });
                       }}
-                      className={`px-2.5 py-1 text-[11px] font-medium border transition-colors text-left ${
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-all text-left ${
                         active
-                          ? 'bg-emerald-800 text-white border-emerald-800'
+                          ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                       }`}
                     >
@@ -978,7 +978,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
               <button
                 type="submit"
                 disabled={savingProfil}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg text-white bg-emerald-800 hover:bg-emerald-900 shadow-sm disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{savingProfil ? 'Menyimpan...' : 'Simpan Profil Laporan'}</span>
@@ -1133,7 +1133,7 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                 <button
                   type="submit"
                   disabled={uploadingPhoto || processingPhoto}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg text-white bg-[#14532D] hover:bg-[#0F3F22] shadow-sm transition-all disabled:opacity-50"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>
@@ -1207,9 +1207,9 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
             <button
               type="button"
               onClick={() => setSelectedKegiatanId('ALL')}
-              className={`px-3 py-1.5 text-xs font-semibold border transition-colors ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                 selectedKegiatanId === 'ALL'
-                  ? 'bg-emerald-800 text-white border-emerald-800'
+                  ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
                   : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
               }`}
             >
@@ -1223,9 +1223,9 @@ export const LaporanScreen: React.FC<LaporanScreenProps> = ({
                   key={k.id}
                   type="button"
                   onClick={() => setSelectedKegiatanId(k.id)}
-                  className={`px-3 py-1.5 text-xs font-medium border transition-colors text-left ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-all text-left ${
                     isSelected
-                      ? 'bg-emerald-800 text-white border-emerald-800'
+                      ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >

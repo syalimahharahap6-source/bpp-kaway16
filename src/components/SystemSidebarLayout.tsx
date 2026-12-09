@@ -63,7 +63,7 @@ export const SystemSidebarLayout: React.FC<SystemSidebarLayoutProps> = ({
         <button
           type="button"
           onClick={() => setMobileMenuOpen((prev) => !prev)}
-          className="p-2 border border-emerald-800 bg-[#0F3F22] text-emerald-100 hover:bg-emerald-900"
+          className="p-2 rounded-lg border border-emerald-800 bg-[#0F3F22] text-emerald-100 hover:bg-emerald-900 shadow-xs cursor-pointer transition-all"
           aria-label="Buka Menu Navigasi"
         >
           {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -102,9 +102,9 @@ export const SystemSidebarLayout: React.FC<SystemSidebarLayoutProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-left transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-left rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                     isActive
-                      ? 'bg-[#166534] text-white border border-amber-300/45'
+                      ? 'bg-[#166534] text-white border border-amber-300/45 shadow-xs'
                       : 'text-emerald-100/90 hover:bg-[#0F3F22] hover:text-white border border-transparent'
                   }`}
                 >
@@ -129,7 +129,7 @@ export const SystemSidebarLayout: React.FC<SystemSidebarLayoutProps> = ({
               setMobileMenuOpen(false);
               void onLogout();
             }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-emerald-50 bg-[#0F3F22] hover:bg-[#0A2F19] border border-emerald-800 transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg text-emerald-50 bg-[#0F3F22] hover:bg-[#0A2F19] border border-emerald-800 shadow-xs active:shadow-inner cursor-pointer transition-all whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>Keluar Akun</span>

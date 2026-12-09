@@ -75,7 +75,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('kegiatan')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg bg-emerald-800 hover:bg-emerald-900 shadow-sm hover:shadow transition-all whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Catat Kegiatan</span>
@@ -99,12 +99,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 onChange={(e) => setQuickSearch(e.target.value)}
                 placeholder="Cari cepat laporan atau kegiatan (ketik bulan, tahun, materi, desa, atau poktan lalu tekan Enter)..."
                 aria-label="Cari cepat laporan atau kegiatan"
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
+                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-800"
               />
             </div>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#14532D] hover:bg-[#0F3F22] shadow-sm hover:shadow transition-all whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5" />
               <span>Cari Laporan</span>
@@ -131,7 +131,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             type="button"
             disabled={seeding}
             onClick={() => void onSeedSampleData()}
-            className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#14532D] text-white hover:bg-[#0F3F22] shadow-sm hover:shadow transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             {seeding ? 'Menyimpan Data Awal...' : 'Muat Data Contoh BPP Kaway XVI'}
           </button>

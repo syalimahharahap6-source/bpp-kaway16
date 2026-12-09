@@ -311,7 +311,7 @@ export default function App() {
               type="button"
               disabled={verificationBusy}
               onClick={() => void handleReloadVerification()}
-              className="px-3.5 py-1.5 font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+              className="px-3.5 py-1.5 font-semibold rounded-lg bg-[#14532D] text-white hover:bg-[#0F3F22] shadow-xs disabled:opacity-50"
             >
               Saya Sudah Verifikasi (Muat Ulang)
             </button>
@@ -319,7 +319,7 @@ export default function App() {
               type="button"
               disabled={verificationBusy}
               onClick={() => void handleResendVerification()}
-              className="px-3.5 py-1.5 font-medium border border-amber-400 bg-white text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+              className="px-3.5 py-1.5 font-medium rounded-lg border border-amber-400 bg-white text-amber-950 hover:bg-amber-100 shadow-xs disabled:opacity-50"
             >
               Kirim Ulang Email Verifikasi
             </button>
