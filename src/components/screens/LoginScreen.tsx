@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   createUserWithEmailAndPassword,
-  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
@@ -19,6 +18,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { auth, googleProvider } from '../../firebase';
+import { ensureUserProfile } from '../../services/bppFirestoreService';
 import { KementanLogo } from '../KementanLogo';
 
 const KANTOR_BPP_PHOTO = '/assets/aistudio/WhatsApp_Image_2026-12-09_at_20.40.07_bb2c0528.jpeg';
@@ -65,11 +65,42 @@ const PENYULUHAN_GALLERY: GalleryItem[] = [
   },
 ];
 
-function resolveLoginEmail(rawInput: string): string {
+const INTERNAL_USERNAME_DOMAIN = '@bppkaway16.id';
+
+function resolveLoginEmail(rawInput: string): { email: string | null; error?: string } {
   const trimmed = rawInput.trim();
-  if (trimmed.includes('@')) return trimmed;
+  if (!trimmed) {
+    return { email: null, error: 'Harap isi username atau email terlebih dahulu.' };
+  }
+  if (trimmed.includes('@')) {
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailPattern.test(trimmed)) {
+      return { email: null, error: 'Format email tidak valid. Contoh: nama@email.com' };
+    }
+    return { email: trimmed.toLowerCase() };
+  }
   const normalized = trimmed.toLowerCase().replace(/[^a-z0-9._-]/g, '');
-  return `${normalized}@bppkaway16.id`;
+  if (normalized.length < 3) {
+    return {
+      email: null,
+      error: 'Username minimal 3 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).',
+    };
+  }
+  if (normalized !== trimmed.toLowerCase()) {
+    return {
+      email: null,
+      error: 'Username hanya boleh berisi huruf, angka, titik (.), garis bawah (_), atau strip (-).',
+    };
+  }
+  return { email: `${normalized}${INTERNAL_USERNAME_DOMAIN}` };
+}
+
+function formatAccountLabel(email: string | null): string {
+  if (!email) return '';
+  if (email.endsWith(INTERNAL_USERNAME_DOMAIN)) {
+    return `Username: ${email.replace(INTERNAL_USERNAME_DOMAIN, '')}`;
+  }
+  return email;
 }
 
 function translateAuthError(error: unknown): string {
@@ -126,33 +157,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setErrorMsg('');
     setInfoMsg('');
 
-    if (!usernameOrEmail.trim() || !password.trim()) {
-      setErrorMsg('Harap isi username/email dan kata sandi terlebih dahulu.');
+    const resolved = resolveLoginEmail(usernameOrEmail);
+    if (!resolved.email) {
+      setErrorMsg(resolved.error ?? 'Username atau email tidak valid.');
       return;
     }
 
-    if (mode === 'register' && !usernameOrEmail.includes('@')) {
-      setErrorMsg(
-        'Untuk pendaftaran akun baru, gunakan alamat email aktif agar dapat menerima tautan verifikasi.'
-      );
+    if (!password.trim()) {
+      setErrorMsg('Harap isi kata sandi terlebih dahulu.');
+      return;
+    }
+
+    if (mode === 'register' && password.length < 6) {
+      setErrorMsg('Kata sandi minimal 6 karakter.');
       return;
     }
 
     setBusy(true);
     try {
-      const emailToUse = resolveLoginEmail(usernameOrEmail);
+      const emailToUse = resolved.email;
       if (mode === 'login') {
         await signInWithEmailAndPassword(auth, emailToUse, password);
         onContinueToDashboard();
       } else {
+        const cleanName = fullName.trim();
         const cred = await createUserWithEmailAndPassword(auth, emailToUse, password);
-        if (fullName.trim()) {
-          await updateProfile(cred.user, { displayName: fullName.trim() });
+        if (cleanName) {
+          await updateProfile(cred.user, { displayName: cleanName });
         }
-        await sendEmailVerification(cred.user);
-        setInfoMsg(
-          'Akun penyuluh berhasil dibuat dan email verifikasi telah dikirim. Silakan cek kotak masuk email Anda sebelum mengakses database, atau masuk menggunakan Google.'
-        );
+        await ensureUserProfile(cred.user, cleanName || undefined);
+        onContinueToDashboard();
       }
     } catch (error) {
       setErrorMsg(translateAuthError(error));
@@ -278,7 +312,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <div className="text-sm font-semibold text-slate-900">
                       {authUser.displayName || 'Penyuluh Pertanian'}
                     </div>
-                    <div className="text-xs font-mono text-slate-600">{authUser.email}</div>
+                    <div className="text-xs font-mono text-slate-600">
+                      {formatAccountLabel(authUser.email)}
+                    </div>
                   </div>
 
                   <button
@@ -373,7 +409,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         htmlFor="login-username"
                         className="block text-xs font-semibold text-slate-800"
                       >
-                        {mode === 'login' ? 'Username atau Email' : 'Alamat Email Aktif'}
+                        Username atau Email
                       </label>
                       <div className="relative">
                         <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -384,12 +420,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           onChange={(e) => setUsernameOrEmail(e.target.value)}
                           placeholder={
                             mode === 'login'
-                              ? 'Masukkan username atau email penyuluh'
-                              : 'nama@email.com'
+                              ? 'Contoh: rahmat_bpp atau nama@email.com'
+                              : 'Buat username (mis. rahmat_bpp) atau email'
                           }
                           className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#14532D]"
                         />
                       </div>
+                      {mode === 'register' && (
+                        <p className="text-[11px] text-slate-500">
+                          Gunakan huruf, angka, titik (.), garis bawah (_), atau strip (-) tanpa spasi.
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-1">

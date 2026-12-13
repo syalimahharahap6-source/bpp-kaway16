@@ -56,12 +56,17 @@ function sanitizeLogoDataUrl(value: string | undefined): string {
   return '';
 }
 
-export async function ensureUserProfile(user: User): Promise<void> {
+export async function ensureUserProfile(
+  user: User,
+  overrideDisplayName?: string
+): Promise<void> {
   const path = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   try {
     const snap = await getDoc(userRef);
-    const displayName = clampString(user.displayName || user.email || 'Penyuluh Pertanian', 120);
+    const resolvedName =
+      overrideDisplayName?.trim() || user.displayName || user.email || 'Penyuluh Pertanian';
+    const displayName = clampString(resolvedName, 120);
     const email = clampString(user.email || 'penyuluh@bpp.local', 160);
 
     if (!snap.exists()) {
@@ -85,6 +90,7 @@ export async function ensureUserProfile(user: User): Promise<void> {
       });
     } else {
       await updateDoc(userRef, {
+        ...(overrideDisplayName?.trim() ? { displayName } : {}),
         email,
         updatedAt: serverTimestamp(),
       });

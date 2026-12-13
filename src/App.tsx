@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, sendEmailVerification, signOut, User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth } from './firebase';
 import {
   createAnggota,
@@ -58,8 +58,6 @@ export default function App() {
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
-  const [verificationBusy, setVerificationBusy] = useState<boolean>(false);
-  const [verificationNotice, setVerificationNotice] = useState<string>('');
   const [seeding, setSeeding] = useState<boolean>(false);
   const [firestoreError, setFirestoreError] = useState<string>('');
 
@@ -82,9 +80,7 @@ export default function App() {
       setAuthUser(user);
       setAuthLoading(false);
       if (user) {
-        if (user.emailVerified) {
-          void ensureUserProfile(user);
-        }
+        void ensureUserProfile(user);
         setActiveScreen((prev) => (prev === 'login' ? 'dashboard' : prev));
       } else {
         setReportProfil(DEFAULT_LAPORAN_PROFIL);
@@ -100,9 +96,9 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Attach Firestore real-time listeners only when user is authenticated & verified
+  // Attach Firestore real-time listeners when user is authenticated
   useEffect(() => {
-    if (!authUser || !authUser.emailVerified) return;
+    if (!authUser) return;
 
     setFirestoreError('');
     const fallbackName = authUser.displayName || authUser.email || 'Penyuluh Pertanian';
@@ -154,48 +150,22 @@ export default function App() {
   }, [authUser]);
 
   const loggedInUserName =
-    reportProfil.namaPenyuluh || authUser?.displayName || authUser?.email || 'Penyuluh Pertanian';
+    reportProfil.namaPenyuluh ||
+    authUser?.displayName ||
+    (authUser?.email?.endsWith('@bppkaway16.id')
+      ? authUser.email.replace('@bppkaway16.id', '')
+      : authUser?.email) ||
+    'Penyuluh Pertanian';
+
+  const formattedAccountHandle = authUser?.email
+    ? authUser.email.endsWith('@bppkaway16.id')
+      ? `@${authUser.email.replace('@bppkaway16.id', '')}`
+      : authUser.email
+    : undefined;
 
   const handleLogout = async () => {
     await signOut(auth);
     setActiveScreen('login');
-  };
-
-  const handleResendVerification = async () => {
-    if (!authUser) return;
-    setVerificationBusy(true);
-    setVerificationNotice('');
-    try {
-      await sendEmailVerification(authUser);
-      setVerificationNotice('Email verifikasi telah dikirim ulang. Periksa kotak masuk atau spam Anda.');
-    } catch (err) {
-      setVerificationNotice(
-        err instanceof Error ? err.message : 'Gagal mengirim ulang email verifikasi.'
-      );
-    } finally {
-      setVerificationBusy(false);
-    }
-  };
-
-  const handleReloadVerification = async () => {
-    if (!auth.currentUser) return;
-    setVerificationBusy(true);
-    setVerificationNotice('');
-    try {
-      await auth.currentUser.reload();
-      const refreshed = auth.currentUser;
-      setAuthUser({ ...refreshed } as User);
-      if (refreshed.emailVerified) {
-        void ensureUserProfile(refreshed);
-        setVerificationNotice('');
-      } else {
-        setVerificationNotice(
-          'Email belum terverifikasi. Silakan klik tautan verifikasi di email Anda lalu muat ulang.'
-        );
-      }
-    } finally {
-      setVerificationBusy(false);
-    }
   };
 
   // Firestore CRUD handlers
@@ -291,42 +261,8 @@ export default function App() {
       onLogout={handleLogout}
       pageTitle={PAGE_TITLES[activeScreen]}
       loggedInUser={loggedInUserName}
-      userEmail={authUser.email ?? undefined}
+      userEmail={formattedAccountHandle}
     >
-      {!authUser.emailVerified && (
-        <div className="mb-5 border border-amber-300 bg-amber-50 p-4 space-y-2.5 text-xs text-amber-950">
-          <div className="font-semibold">
-            Verifikasi Alamat Email Diperlukan untuk Mengakses Database Firestore
-          </div>
-          <p className="leading-relaxed">
-            Akun <strong>{authUser.email}</strong> belum terverifikasi. Klik tautan verifikasi yang
-            dikirim ke kotak masuk Anda agar dapat membaca dan menyimpan data ke database, atau
-            masuk menggunakan <strong>Akun Google</strong>.
-          </p>
-          {verificationNotice && (
-            <div className="text-xs font-medium text-slate-900">{verificationNotice}</div>
-          )}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              disabled={verificationBusy}
-              onClick={() => void handleReloadVerification()}
-              className="px-3.5 py-1.5 font-semibold rounded-lg bg-[#14532D] text-white hover:bg-[#0F3F22] shadow-xs disabled:opacity-50"
-            >
-              Saya Sudah Verifikasi (Muat Ulang)
-            </button>
-            <button
-              type="button"
-              disabled={verificationBusy}
-              onClick={() => void handleResendVerification()}
-              className="px-3.5 py-1.5 font-medium rounded-lg border border-amber-400 bg-white text-amber-950 hover:bg-amber-100 shadow-xs disabled:opacity-50"
-            >
-              Kirim Ulang Email Verifikasi
-            </button>
-          </div>
-        </div>
-      )}
-
       {firestoreError && (
         <div className="mb-5 p-3 border border-red-300 bg-red-50 text-xs text-red-800">
           Terjadi kendala sinkronisasi database: {firestoreError}
@@ -344,7 +280,7 @@ export default function App() {
             setPendingReportSearch(keyword);
             setActiveScreen('laporan');
           }}
-          onSeedSampleData={authUser.emailVerified ? handleSeedSampleData : undefined}
+          onSeedSampleData={handleSeedSampleData}
           seeding={seeding}
         />
       )}

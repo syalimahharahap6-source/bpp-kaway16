@@ -23,12 +23,9 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
+    // Admin access strictly mandates a verified email token to prevent email spoofing
     function isAdmin() {
-      return isVerified() && (
+      return isSignedIn() && request.auth.token.email_verified == true && (
         request.auth.token.email == 'syalimahharahap6@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
@@ -160,23 +157,23 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Admin marker collection (read-only for owner)
+    // Admin marker collection (read-only for verified owner)
     match /admins/{adminId} {
-      allow get: if isVerified() && request.auth.uid == adminId;
+      allow get: if isSignedIn() && request.auth.token.email_verified == true && request.auth.uid == adminId;
       allow list, write: if false;
     }
 
     // 1. User Profiles (Private PII isolated per owner)
     match /users/{userId} {
-      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if false;
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && (request.auth.uid == userId || isAdmin())
         && isValidUserProfile(incoming(), userId)
@@ -205,15 +202,15 @@ service cloud.firestore {
 
     // 2. Kelompok Tani Collection
     match /kelompokTani/{kelompokId} {
-      allow get: if isVerified() && isValidId(kelompokId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
-      allow create: if isVerified()
+      allow get: if isSignedIn() && isValidId(kelompokId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
         && isValidId(kelompokId)
         && isValidKelompokTani(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(kelompokId)
         && (existing().ownerId == request.auth.uid || isAdmin())
         && isValidKelompokTani(incoming())
@@ -221,14 +218,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['kode', 'nama', 'desa', 'komoditas', 'ketua', 'tahunBerdiri', 'updatedAt']);
-      allow delete: if isVerified() && isValidId(kelompokId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(kelompokId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 3. Anggota Kelompok Collection
     match /anggota/{anggotaId} {
-      allow get: if isVerified() && isValidId(anggotaId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
-      allow create: if isVerified()
+      allow get: if isSignedIn() && isValidId(anggotaId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
         && isValidId(anggotaId)
         && isValidAnggota(incoming())
         && incoming().ownerId == request.auth.uid
@@ -236,7 +233,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId))
         && get(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId)).data.ownerId == request.auth.uid;
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(anggotaId)
         && (existing().ownerId == request.auth.uid || isAdmin())
         && isValidAnggota(incoming())
@@ -245,14 +242,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['nik', 'nama', 'jabatan', 'noHp', 'luasLahanHa', 'komoditas', 'updatedAt']);
-      allow delete: if isVerified() && isValidId(anggotaId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(anggotaId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 4. Kegiatan Penyuluhan Collection
     match /kegiatan/{kegiatanId} {
-      allow get: if isVerified() && isValidId(kegiatanId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
-      allow create: if isVerified()
+      allow get: if isSignedIn() && isValidId(kegiatanId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
         && isValidId(kegiatanId)
         && isValidKegiatan(incoming())
         && incoming().ownerId == request.auth.uid
@@ -260,7 +257,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId))
         && get(/databases/$(database)/documents/kelompokTani/$(incoming().kelompokId)).data.ownerId == request.auth.uid;
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(kegiatanId)
         && (existing().ownerId == request.auth.uid || isAdmin())
         && isValidKegiatan(incoming())
@@ -282,20 +279,20 @@ service cloud.firestore {
           'penyuluh',
           'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(kegiatanId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(kegiatanId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 5. Dokumentasi Foto Kegiatan Collection
     match /dokumentasi/{dokId} {
-      allow get: if isVerified() && isValidId(dokId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
-      allow create: if isVerified()
+      allow get: if isSignedIn() && isValidId(dokId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
         && isValidId(dokId)
         && isValidDokumentasi(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(dokId)
         && (existing().ownerId == request.auth.uid || isAdmin())
         && isValidDokumentasi(incoming())
@@ -311,7 +308,7 @@ service cloud.firestore {
           'fotoDataUrl',
           'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(dokId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(dokId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }
 }

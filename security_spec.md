@@ -1,7 +1,7 @@
 # Spesifikasi Keamanan Firestore — BPP Kaway XVI
 
 ## 1. Invarian Data
-1. Pengguna wajib terautentikasi (`request.auth != null`) dan memiliki email terverifikasi (`request.auth.token.email_verified == true`) untuk membaca atau menulis data apa pun.
+1. Pengguna wajib terautentikasi (`request.auth != null`) untuk membaca atau menulis data miliknya sendiri, sedangkan hak akses admin (`syalimahharahap6@gmail.com`) tetap wajib terverifikasi email (`request.auth.token.email_verified == true`).
 2. Data profil `users/{userId}` hanya boleh dibaca dan ditulis oleh pemilik UID yang sama (`request.auth.uid == userId`), atau admin terverifikasi (`syalimahharahap6@gmail.com`).
 3. Setiap dokumen `kelompokTani`, `anggota`, dan `kegiatan` wajib mencantumkan `ownerId == request.auth.uid` saat pembuatan, dan `ownerId` bersifat tetap (*immutable*) pada operasi pembaruan.
 4. Dokumen `anggota` dan `kegiatan` tidak boleh dibuat tanpa `kelompokId` induk yang benar-benar ada (`exists()`) dan dimiliki oleh penyuluh yang sama (`get(...).data.ownerId == request.auth.uid`).
